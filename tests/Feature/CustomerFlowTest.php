@@ -46,6 +46,7 @@ class CustomerFlowTest extends TestCase
             'whatsapp' => $whatsapp,
             'birth_date' => $birthDate,
             'area_id' => Area::first()->id,
+            'travel_band' => '5_10',
             'pin' => '4826',
             'pin_confirmation' => '4826',
             'device_id' => 'test-device-'.$whatsapp,
@@ -387,6 +388,29 @@ class CustomerFlowTest extends TestCase
             ->where('studentBlocked', true));
     }
 
+    public function test_register_saves_travel_band_and_validated_kos_location(): void
+    {
+        $this->post('/participant/daftar', [...$this->register(), 'travel_band' => ''])->assertSessionHasErrors('travel_band');
+
+        // Lokasi valid (Bandung, akurat): tersimpan.
+        $this->post('/participant/daftar', [...$this->register(), 'travel_band' => 'lt5', 'kos_lat' => '-6.973300', 'kos_lng' => '107.630100', 'akurasi' => '35']);
+        $p = Participant::where('whatsapp', '081234567890')->firstOrFail();
+        $this->assertSame('lt5', $p->travel_band);
+        $this->assertEqualsWithDelta(-6.9733, (float) $p->kos_lat, 0.000001);
+        $this->assertSame(35, (int) $p->lokasi_akurasi_m);
+        $this->assertNotNull($p->izin_lokasi_at);
+        $this->post('/participant/keluar');
+
+        // Di luar wilayah atau kurang akurat: tetap terdaftar, tanpa lokasi.
+        $this->post('/participant/daftar', [...$this->register(whatsapp: '081234567891'), 'kos_lat' => '-6.2', 'kos_lng' => '106.8', 'akurasi' => '20']);
+        $q = Participant::where('whatsapp', '081234567891')->firstOrFail();
+        $this->assertNull($q->kos_lat);
+        $this->assertNull($q->izin_lokasi_at);
+        $this->post('/participant/keluar');
+        $this->post('/participant/daftar', [...$this->register(whatsapp: '081234567892'), 'kos_lat' => '-6.97', 'kos_lng' => '107.63', 'akurasi' => '900']);
+        $this->assertNull(Participant::where('whatsapp', '081234567892')->value('kos_lat'));
+    }
+
     public function test_map_shows_pinned_outlets_and_voucher_partners(): void
     {
         $outlet = Outlet::where('code', 'W07')->firstOrFail();
@@ -513,6 +537,22 @@ class CustomerFlowTest extends TestCase
 
         $this->post('/participant/daftar', $this->register(whatsapp: '081200000003'))->assertSessionHasErrors('whatsapp');
         $this->assertDatabaseCount('participants', 2);
+    }
+
+    public function test_registration_is_blocked_on_same_browser_or_device(): void
+    {
+        $first = [...$this->register(whatsapp: '081200000011'), 'device_id' => 'same-device'];
+        $this->withCookie('pcid', 'browser-1')->post('/participant/daftar', $first)->assertRedirect('/participant/persetujuan');
+
+        // Cookie yang sama tidak boleh dipakai untuk akun kedua.
+        $this->withCookie('pcid', 'browser-1')->post('/participant/daftar', $this->register(whatsapp: '081200000012'))
+            ->assertSessionHasErrors('whatsapp');
+
+        // Cookie berbeda tapi perangkat sama juga ditolak.
+        $third = [...$this->register(whatsapp: '081200000013'), 'device_id' => 'same-device'];
+        $this->withCookie('pcid', 'browser-2')->post('/participant/daftar', $third)->assertSessionHasErrors('whatsapp');
+
+        $this->assertDatabaseCount('participants', 1);
     }
 
     public function test_token_destination_must_be_entered_twice(): void

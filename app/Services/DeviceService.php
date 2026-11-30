@@ -24,10 +24,8 @@ class DeviceService
             $risk = 'account_switch';
         }
 
-        $device->update([
-            'last_seen_at' => $now,
-            'participant_id' => $participant?->id ?? $device->participant_id,
-        ]);
+        // Pemilik pertama tetap dipertahankan: device tidak boleh dipakai sebagai akun baru.
+        $device->update(['last_seen_at' => $now]);
 
         DeviceEvent::create([
             'participant_id' => $participant?->id,
@@ -40,5 +38,10 @@ class DeviceService
         ]);
 
         return $deviceId;
+    }
+
+    public function ownerOf(string $deviceId): ?int
+    {
+        return ParticipantDevice::where('device_id', $deviceId)->value('participant_id');
     }
 }

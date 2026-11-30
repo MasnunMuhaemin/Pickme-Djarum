@@ -5,7 +5,7 @@ const steps = ['Beli bungkus', 'Foto bungkus', 'Ambil hadiah'];
 
 export function DesktopAside() {
     return (
-        <aside className="bg-night text-cream relative sticky top-0 hidden h-dvh w-[340px] shrink-0 flex-col overflow-hidden p-7 lg:flex xl:w-[400px] xl:p-9">
+        <aside className="bg-night text-cream relative sticky top-0 hidden h-dvh w-[340px] shrink-0 flex-col overflow-hidden p-7 xl:flex 2xl:w-[400px] 2xl:p-9">
             <div className="bg-lime/10 pointer-events-none absolute -top-24 -right-24 size-72 rounded-full blur-3xl" />
 
             {/* Logo sama dengan tampilan HP. */}
@@ -15,7 +15,7 @@ export function DesktopAside() {
 
             <div className="relative mt-12 xl:mt-16">
                 <p className="text-lime text-[10px] font-bold tracking-[0.25em] uppercase">Program warung</p>
-                <h2 className="mt-3 text-[34px] leading-[1.03] font-extrabold tracking-tight xl:text-[42px]">Hadiah nyata dari warung sekitar.</h2>
+                <h2 className="mt-3 text-[32px] leading-[1.03] font-extrabold tracking-tight 2xl:text-[42px]">Hadiah nyata dari warung sekitar.</h2>
                 <p className="text-cream/60 mt-4 max-w-[290px] text-[13px] leading-relaxed">
                     Tanpa undian. Beli bungkus, foto, lalu ambil satu hadiah di papan mingguan.
                 </p>

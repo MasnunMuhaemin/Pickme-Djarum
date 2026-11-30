@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 
 class Participant extends Model
 {
-    protected $fillable = ['name', 'whatsapp', 'birth_date', 'area_id', 'pin_hash', 'caps', 'is_student', 'registered_at', 'blocked_at', 'blocked_reason'];
+    protected $fillable = ['name', 'whatsapp', 'fingerprint', 'birth_date', 'area_id', 'travel_band', 'kos_lat', 'kos_lng', 'lokasi_akurasi_m', 'izin_lokasi_at', 'pin_hash', 'caps', 'is_student', 'registered_at', 'blocked_at', 'blocked_reason'];
 
     protected $hidden = ['pin_hash'];
 

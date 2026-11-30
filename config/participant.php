@@ -54,4 +54,14 @@ return [
 
     // Titik kampus di Peta peserta.
     'campus' => ['name' => 'Telkom University', 'short' => 'TU', 'lat' => -6.9733, 'lng' => 107.6301],
+    // Pita waktu tempuh kos ke kampus (form daftar). Pilihan tetap; dipakai CMS Peta > Sebaran peserta.
+    'travel_bands' => [
+        'lt5' => 'Di bawah 5 menit',
+        '5_10' => '5 sampai 10 menit',
+        '10_20' => '10 sampai 20 menit',
+        'gt20' => 'Di atas 20 menit',
+    ],
+    // Lokasi kos dari GPS hanya disimpan bila di dalam kotak wilayah ini dan cukup akurat.
+    'kos_bounds' => ['lat_min' => -7.2, 'lat_max' => -6.7, 'lng_min' => 107.4, 'lng_max' => 107.9],
+    'kos_max_accuracy_m' => 200,
 ];

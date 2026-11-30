@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnsureAdmin;
+use App\Http\Middleware\EnsureParticipantFingerprint;
 use App\Http\Middleware\EnsureParticipant;
 use App\Http\Middleware\EnsurePartner;
 use App\Http\Middleware\EnsureClaimOpen;
@@ -26,6 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'admin' => EnsureAdmin::class,
             'participant' => EnsureParticipant::class,
+            'fingerprint' => EnsureParticipantFingerprint::class,
             'partner' => EnsurePartner::class,
             'student' => EnsureStudent::class,
             'consented' => EnsureConsent::class,

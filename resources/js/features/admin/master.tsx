@@ -171,7 +171,7 @@ export function OutletDialog({
 }
 
 export function AddArea({ onClose }: { onClose: () => void }) {
-    const form = useForm({ name: '', delivery: false });
+    const form = useForm({ name: '', delivery: false, location: '' });
     return (
         <Modal open onClose={onClose}>
             <h3 className="pr-8 text-[15px] font-extrabold">Tambah area</h3>
@@ -199,11 +199,54 @@ export function AddArea({ onClose }: { onClose: () => void }) {
                     Area antar hadiah barang
                 </label>
                 <Hint>Centang bila hadiah barang (merchandise) boleh diantar ke alamat di area ini.</Hint>
+                <label className="block text-[11px] font-bold">
+                    Titik peta
+                    <TextInput
+                        value={form.data.location}
+                        onChange={(e) => form.setData('location', e.target.value)}
+                        placeholder="-6.9755, 107.6262"
+                        className="mt-1"
+                    />
+                    <Hint>
+                        Titik tengah area kos untuk pin area di Peta CMS. Di Google Maps: tekan lama titiknya, salin koordinat, tempel di sini.
+                    </Hint>
+                    <FieldError message={form.errors.location} />
+                </label>
             </div>
             <Actions
                 onClose={onClose}
                 disabled={!form.data.name.trim() || form.processing}
                 onSave={() => form.post('/admin/master-data/area', { preserveScroll: true, onSuccess: onClose })}
+            />
+        </Modal>
+    );
+}
+
+/** Atur titik tengah area kos (pin area di CMS Peta). */
+export function AreaPointDialog({ area, onClose }: { area: { id: number; name: string; location: string }; onClose: () => void }) {
+    const form = useForm({ location: area.location });
+    return (
+        <Modal open onClose={onClose}>
+            <h3 className="pr-8 text-[15px] font-extrabold">Titik area {area.name}</h3>
+            <div className="mt-3 space-y-3">
+                <label className="block text-[11px] font-bold">
+                    Titik peta
+                    <TextInput
+                        value={form.data.location}
+                        onChange={(e) => form.setData('location', e.target.value)}
+                        placeholder="-6.9755, 107.6262"
+                        className="mt-1"
+                    />
+                    <Hint>
+                        Titik tengah area kos untuk pin area di Peta CMS. Di Google Maps: tekan lama titiknya, salin koordinat, tempel di sini.
+                    </Hint>
+                    <FieldError message={form.errors.location} />
+                </label>
+            </div>
+            <Actions
+                onClose={onClose}
+                disabled={form.processing}
+                onSave={() => form.post(`/admin/master-data/area/${area.id}/titik`, { preserveScroll: true, onSuccess: onClose })}
             />
         </Modal>
     );

@@ -424,6 +424,11 @@ class AdminPanelTest extends TestCase
         $this->assertStringContainsString($pin, rawurldecode(session('partner_pin')['wa']));
         $this->get('/admin/pengguna?tab=peserta')->assertInertia(fn ($page) => $page->where('participants.0.wa', fn ($wa) => str_starts_with($wa, 'https://wa.me/62')));
 
+        // Lepaskan perangkat: peserta bisa mendaftar lagi dari HP baru.
+        $p->update(['fingerprint' => 'fp-lama']);
+        $this->post("/admin/pengguna/peserta/{$p->id}/lepas-perangkat")->assertRedirect();
+        $this->assertNull($p->fresh()->fingerprint);
+
         $this->post("/admin/pengguna/peserta/{$p->id}/blokir", ['reason' => ''])->assertSessionHasErrors('reason');
         $this->post("/admin/pengguna/peserta/{$p->id}/blokir", ['reason' => 'Foto dipakai berulang'])->assertRedirect();
         $this->assertNotNull($p->fresh()->blocked_at);
@@ -695,5 +700,38 @@ kalimat dua
         $this->get('/admin?dari='.now()->startOfMonth()->toDateString().'&sampai='.now()->endOfMonth()->toDateString())
             ->assertInertia(fn ($page) => $page->where('period', 'rentang')->has('days', now()->daysInMonth));
         $this->get('/admin?dari=bukan-tanggal&sampai=2026-01-01')->assertInertia(fn ($page) => $page->where('period', '7')->where('range', null));
+    }
+
+    public function test_admin_map_shows_points_and_aggregated_bands(): void
+    {
+        $this->actingAs($this->admin);
+        $area = Area::first();
+        $a = $this->participant('081277770001');
+        $a->update(['travel_band' => 'lt5', 'area_id' => $area->id]);
+        $b = $this->participant('081277770002');
+        $b->update(['travel_band' => 'gt20', 'area_id' => $area->id]);
+        $outlet = Outlet::firstOrFail();
+        $outletArea = Area::findOrFail($outlet->area_id);
+        Claim::create(['participant_id' => $a->id, 'outlet_id' => $outlet->id, 'claim_code' => 'KLMP001', 'status' => 'approved']);
+        Claim::create(['participant_id' => $a->id, 'outlet_id' => $outlet->id, 'claim_code' => 'KLMP002', 'status' => 'approved']);
+
+        $this->get('/admin/peta')->assertInertia(fn ($page) => $page->component('admin/peta')
+            ->has('bands', 4)
+            ->where("bandsByArea.{$area->id}.lt5", fn ($n) => $n >= 1)
+            ->where("bandsByArea.{$area->id}.gt20", fn ($n) => $n >= 1)
+            // Kartu Area mengikuti warung terpilih: area utama warung ikut terkirim.
+            ->where('outlets', fn ($rows) => in_array($outletArea->id, collect($rows)->firstWhere('id', $outlet->id)['area_ids'], true))
+            // Peserta unik per warung: dua klaim dari peserta yang sama dihitung satu.
+            ->where("bandsByOutlet.{$outlet->id}.lt5", 1));
+
+        // Titik area kos (pin area di peta): diatur dari Master data > Area.
+        $this->post("/admin/master-data/area/{$area->id}/titik", ['location' => 'bukan titik'])->assertSessionHasErrors('location');
+        $this->post("/admin/master-data/area/{$area->id}/titik", ['location' => '-6.9755, 107.6262'])->assertSessionHasNoErrors();
+        $this->get('/admin/peta')->assertInertia(fn ($page) => $page->where('areas', fn ($areas) => collect($areas)->firstWhere('id', $area->id)['lat'] === -6.9755));
+
+        $csv = $this->get('/admin/peta/ekspor')->assertOk()->streamedContent();
+        $this->assertStringContainsString('Di bawah 5 menit', $csv);
+        $this->assertStringContainsString("{$outlet->code} · {$outlet->name}", $csv);
+        $this->assertStringNotContainsString('081277770001', $csv);
     }
 }

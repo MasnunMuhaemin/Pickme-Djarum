@@ -110,14 +110,14 @@ export function DesktopNav() {
         <header
             className={cn(
                 // Latar hitam seperti navbar HP (dulu krem).
-                'text-cream sticky top-0 z-30 hidden h-16 shrink-0 items-center justify-between gap-6 border-b border-white/10 bg-[#0b0b0b] px-8 md:flex',
+                'text-cream sticky top-0 z-30 hidden h-16 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#0b0b0b] px-4 md:flex lg:gap-6 lg:px-8',
             )}
         >
-            <Link href="/participant" className="flex items-center" aria-label="Papan Pick(me)">
+            <Link href="/participant" className="flex shrink-0 items-center" aria-label="Papan Pick(me)">
                 <img src="/images/logo.webp" alt="Papan Pick(me)" className="h-10 w-auto" />
             </Link>
 
-            <nav className="flex items-center gap-1">
+            <nav className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {visibleItems.map((item) => {
                     const isActive = active === item.key;
                     const Icon = item.icon;
@@ -125,28 +125,34 @@ export function DesktopNav() {
                         <Link
                             key={item.key}
                             href={item.href}
+                            aria-label={item.label}
                             prefetch="mount"
                             cacheFor="30s"
                             className={cn(
-                                'flex h-10 items-center gap-2 rounded-full px-4 text-[11px] transition-colors duration-200',
+                                'flex h-10 shrink-0 items-center gap-2 rounded-full px-3 text-[11px] transition-colors duration-200 lg:px-4',
                                 // Warna menu aktif sama dengan navbar HP: lime dengan teks hitam.
                                 isActive ? 'bg-lime font-extrabold text-[#0b0b0b]' : 'text-cream/70 hover:text-cream font-bold hover:bg-white/10',
                             )}
                         >
                             <Icon className="size-4" strokeWidth={isActive ? 2.25 : 1.75} />
-                            {item.label}
+                            <span className="hidden lg:inline">{item.label}</span>
                         </Link>
                     );
                 })}
             </nav>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
                 {loggedIn ? (
                     <>
-                        <span className="bg-lime-soft text-ink rounded-full px-3 py-1.5 text-[10px] font-bold">Kartu {caps} / 10</span>
+                        <span className="bg-lime-soft text-ink hidden rounded-full px-3 py-1.5 text-[10px] font-bold whitespace-nowrap lg:inline">
+                            Kartu {caps} / 10
+                        </span>
                     </>
                 ) : (
-                    <Link href="/participant/masuk" className="bg-lime text-ink h-10 rounded-full px-5 text-[12px] font-extrabold">
+                    <Link
+                        href="/participant/masuk"
+                        className="bg-lime text-ink inline-flex h-10 items-center justify-center rounded-full px-5 text-[12px] font-extrabold"
+                    >
                         Masuk
                     </Link>
                 )}

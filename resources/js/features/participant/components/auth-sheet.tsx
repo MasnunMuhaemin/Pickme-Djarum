@@ -11,7 +11,9 @@ import {
     WHATSAPP_MAX,
 } from '@/features/participant/components/ui';
 import { deviceId } from '@/lib/device';
+import { cn } from '@/lib/utils';
 import { Link, useForm, usePage } from '@inertiajs/react';
+import { MapPin } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 
 type Area = { id: number; name: string };
@@ -19,7 +21,15 @@ export type AuthMode = 'login' | 'register' | null;
 
 // Isian daftar disimpan sementara (tanpa PIN) supaya tidak hilang saat membuka halaman persetujuan.
 const DRAFT_KEY = 'pickme.register-draft';
-type RegisterDraft = { name: string; whatsapp: string; birth_date: string; area_id: string };
+type RegisterDraft = { name: string; whatsapp: string; birth_date: string; area_id: string; travel_band?: string };
+
+/** Pilihan tetap lama perjalanan kos ke kampus (sama dengan config participant.travel_bands). */
+const TRAVEL_BANDS = [
+    { value: 'lt5', label: 'Di bawah 5 menit' },
+    { value: '5_10', label: '5 sampai 10 menit' },
+    { value: '10_20', label: '10 sampai 20 menit' },
+    { value: 'gt20', label: 'Di atas 20 menit' },
+];
 
 function readDraft(): Partial<RegisterDraft> {
     try {
@@ -46,12 +56,43 @@ export function AuthSheet({
         whatsapp: '',
         birth_date: '',
         area_id: '',
+        travel_band: '',
         ...readDraft(),
+        kos_lat: '',
+        kos_lng: '',
+        akurasi: '',
         pin: '',
         pin_confirmation: '',
         device_id: deviceId(),
     });
     const [registerAgree, setRegisterAgree] = useState(false);
+    // Lokasi kos opsional dari GPS HP; server memvalidasi ulang (wilayah dan akurasi).
+    const [kosInfo, setKosInfo] = useState('Tekan saat kamu sedang di kos. Boleh dilewati.');
+    function takeKosLocation() {
+        if (!navigator.geolocation) {
+            setKosInfo('HP ini tidak mendukung lokasi. Boleh dilewati.');
+            return;
+        }
+        setKosInfo('Mengambil lokasi...');
+        navigator.geolocation.getCurrentPosition(
+            (pos) => {
+                const { latitude, longitude, accuracy } = pos.coords;
+                register.setData((d) => ({
+                    ...d,
+                    kos_lat: latitude.toFixed(6),
+                    kos_lng: longitude.toFixed(6),
+                    akurasi: String(Math.round(accuracy)),
+                }));
+                setKosInfo(
+                    accuracy > 200
+                        ? `Kurang akurat (±${Math.round(accuracy)} m), coba di dekat jendela.`
+                        : `Lokasi tersimpan (±${Math.round(accuracy)} m).`,
+                );
+            },
+            () => setKosInfo('Izin lokasi ditolak. Boleh dilewati.'),
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+        );
+    }
     // Dari form ini atau dari error halaman (mis. dikirim ulang setelah muat ulang).
     const pageErrors = (usePage().props.errors as Record<string, string> | undefined) ?? {};
     const underage = (register.errors as Record<string, string>).underage ?? pageErrors.underage;
@@ -67,10 +108,10 @@ export function AuthSheet({
         register.post('/participant/daftar', { preserveScroll: true, onSuccess: () => sessionStorage.removeItem(DRAFT_KEY) });
     }
 
-    const { name, whatsapp, birth_date, area_id } = register.data;
+    const { name, whatsapp, birth_date, area_id, travel_band } = register.data;
     useEffect(() => {
-        sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ name, whatsapp, birth_date, area_id }));
-    }, [name, whatsapp, birth_date, area_id]);
+        sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ name, whatsapp, birth_date, area_id, travel_band }));
+    }, [name, whatsapp, birth_date, area_id, travel_band]);
 
     if (mode === 'login') {
         return (
@@ -180,6 +221,29 @@ export function AuthSheet({
                         />
                         {register.errors.area_id && <span className="text-danger mt-1 block text-[11px]">{register.errors.area_id}</span>}
                     </label>
+                    <label className="block">
+                        <span className="mb-1.5 block text-[11px] font-semibold">Perjalanan kos ke kampus</span>
+                        <Select
+                            value={register.data.travel_band}
+                            onChange={(v) => register.setData('travel_band', v)}
+                            options={TRAVEL_BANDS}
+                            placeholder="Berapa lama dari kos ke kampus?"
+                        />
+                        {register.errors.travel_band && <span className="text-danger mt-1 block text-[11px]">{register.errors.travel_band}</span>}
+                    </label>
+                    <div>
+                        <button
+                            type="button"
+                            onClick={takeKosLocation}
+                            className={cn(
+                                'flex h-11 w-full items-center justify-center gap-2 rounded-full border-2 text-[13px] font-extrabold',
+                                register.data.kos_lat ? 'border-lime bg-lime-soft' : 'border-[#0b0b0b] bg-white',
+                            )}
+                        >
+                            <MapPin className="size-4" /> {register.data.kos_lat ? 'Lokasi kos tersimpan' : 'Ambil lokasi kos saya'}
+                        </button>
+                        <small className="text-ink-soft mt-1 block text-[11px]">{kosInfo}</small>
+                    </div>
                     <label className="block">
                         <span className="mb-1.5 block text-[11px] font-semibold">PIN 4 angka</span>
                         <PinInput

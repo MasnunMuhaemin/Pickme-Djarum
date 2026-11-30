@@ -133,7 +133,7 @@ function Dashboard({ me, lastBoard, leaders }: { me: Me; lastBoard: LastBoard; l
         <div className="flex flex-1 flex-col">
             <div className="lime-hero relative overflow-hidden rounded-b-[2rem] px-5 pt-5 pb-32 md:px-8">
                 <span aria-hidden className="absolute -top-16 -right-16 size-56 rounded-full border-[18px] border-white/15" />
-                <img src="/images/logo.webp" alt="Papan Pick(me)" className="relative h-14 w-auto md:h-16" />
+                <img src="/images/logo.webp" alt="Papan Pick(me)" className="relative h-14 w-auto md:hidden" />
                 <div className="relative mt-2 flex items-center justify-between gap-3">
                     <h1 className="text-[32px] leading-tight font-extrabold tracking-tight text-[#0b0b0b] md:text-[40px]">
                         {greeting(hour)}, {me.name.split(' ')[0]}!
@@ -286,9 +286,9 @@ function Dashboard({ me, lastBoard, leaders }: { me: Me; lastBoard: LastBoard; l
                     {/* Info program, digeser ke samping */}
                     <div className="mt-6 flex items-center justify-between">
                         <h2 className="text-[18px] font-extrabold tracking-tight text-[#0b0b0b]">Yang lagi seru</h2>
-                        <span className="text-ink-soft text-[12px]">Geser</span>
+                        <span className="text-ink-soft text-[12px] md:hidden">Geser</span>
                     </div>
-                    <div className="-mx-5 mt-3 flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 pb-2 [scrollbar-width:none] md:-mx-8 md:scroll-px-8 md:px-8">
+                    <div className="-mx-5 mt-3 flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 pb-2 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:px-0 md:pb-0">
                         <PromoCard
                             href="/participant/peta"
                             tag="Papan warung"
@@ -491,7 +491,7 @@ function PromoCard({
     return (
         <Link
             href={href}
-            className={cn('relative flex min-h-[168px] w-[82%] shrink-0 snap-start overflow-hidden rounded-[1.75rem] p-5 md:w-[60%]', style.card)}
+            className={cn('relative flex min-h-[168px] w-[82%] shrink-0 snap-start overflow-hidden rounded-[1.75rem] p-5 md:w-auto', style.card)}
         >
             {image && <img src={image} alt="" aria-hidden loading="lazy" className={cn('absolute inset-0 size-full object-cover', style.image)} />}
             <span className="relative flex min-w-0 flex-1 flex-col">
@@ -570,24 +570,26 @@ function Landing({ modal, areas = [], prizes = [] }: { modal?: string; areas?: A
                     className="pointer-events-none absolute inset-x-0 top-0 h-full w-full object-cover object-top select-none"
                 />
                 <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_bottom,rgba(13,27,21,0)_0%,rgba(13,27,21,0.1)_35%,rgba(13,27,21,0.72)_58%,#0d1b15_80%)]" />
-                <img src="/images/logo.webp" alt="Papan Pick(me)" className="relative h-14 w-auto md:h-16" />
-                <span className="bg-lime text-ink relative mt-3 inline-block rounded-full px-3.5 py-1.5 text-[13px] font-extrabold">
-                    Scan QR di papan warung
-                </span>
-                <h1 className="text-cream relative mt-3 text-[40px] leading-[1.02] font-extrabold tracking-tight md:text-[52px]">
-                    Beli bungkus,
-                    <br />
-                    foto, ambil hadiah.
-                </h1>
-                <p className="text-cream/75 relative mt-3 max-w-[340px] text-[14px] leading-snug md:max-w-[460px]">
-                    Hadiah ditunjuk sistem secara acak. Isinya tidak terlihat sampai kamu klaim.
-                </p>
+                <div className="relative md:mx-auto md:w-full">
+                    <img src="/images/logo.webp" alt="Papan Pick(me)" className="relative h-14 w-auto md:h-16" />
+                    <span className="bg-lime text-ink relative mt-3 inline-block rounded-full px-3.5 py-1.5 text-[13px] font-extrabold">
+                        Scan QR di papan warung
+                    </span>
+                    <h1 className="text-cream relative mt-3 text-[40px] leading-[1.02] font-extrabold tracking-tight md:text-[52px]">
+                        Beli bungkus,
+                        <br />
+                        foto, ambil hadiah.
+                    </h1>
+                    <p className="text-cream/75 relative mt-3 max-w-[340px] text-[14px] leading-snug md:max-w-[460px]">
+                        Hadiah ditunjuk sistem secara acak. Isinya tidak terlihat sampai kamu klaim.
+                    </p>
+                </div>
             </div>
 
             <div className="bg-cream relative -mt-7 flex flex-1 flex-col rounded-t-[2rem] px-5 pt-6 pb-6 md:px-8 md:pt-8 md:pb-10">
-                <div className="flex-1 md:mx-auto md:w-full md:max-w-[720px]">
+                <div className="flex-1 md:mx-auto md:w-full">
                     <h2 className="text-[18px] font-extrabold tracking-tight text-[#0b0b0b]">Hadiah yang bisa kamu dapat</h2>
-                    <div className="mt-2">
+                    <div className="mt-2 grid gap-x-8" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))' }}>
                         {prizes.map((prize) => {
                             const style = prizeStyle[prize.type] ?? { icon: Gift, tile: 'from-[#e9e2bf] to-[#8b8466]' };
                             const Icon = style.icon;
@@ -606,11 +608,11 @@ function Landing({ modal, areas = [], prizes = [] }: { modal?: string; areas?: A
                                 </div>
                             );
                         })}
-                        {prizes.length === 0 && <p className="text-ink-soft py-3 text-[13px]">Belum ada papan aktif.</p>}
+                        {prizes.length === 0 && <p className="text-ink-soft py-3 text-[13px] sm:col-span-2">Belum ada papan aktif.</p>}
                     </div>
 
                     {/* Tiga langkah, dihubungkan garis. */}
-                    <div className="mt-6 flex items-center">
+                    <div className="mx-auto mt-6 flex max-w-[560px] items-center">
                         {steps.map((step, i) => (
                             <Fragment key={step}>
                                 {i > 0 && <span className="mx-3 h-0.5 flex-1 bg-[#e8e1c4]" />}
@@ -620,7 +622,7 @@ function Landing({ modal, areas = [], prizes = [] }: { modal?: string; areas?: A
                             </Fragment>
                         ))}
                     </div>
-                    <div className="mt-2 flex justify-between text-[13px] font-extrabold">
+                    <div className="mx-auto mt-2 flex max-w-[560px] justify-between text-[13px] font-extrabold">
                         {steps.map((step, i) => (
                             <span key={step} className={cn(i === 1 && 'text-center', i === 2 && 'text-right')}>
                                 {step}

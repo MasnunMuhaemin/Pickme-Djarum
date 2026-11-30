@@ -81,6 +81,7 @@ class ActivityLogController extends Controller
         'participant.pin_reset' => 'Mereset PIN peserta',
         'participant.blocked' => 'Memblokir peserta',
         'participant.unblocked' => 'Membuka blokir peserta',
+        'participant.device_released' => 'Melepaskan perangkat peserta',
         'pin_reset_requested' => 'Minta reset PIN',
     ];
 

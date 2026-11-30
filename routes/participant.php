@@ -14,7 +14,7 @@ use App\Http\Controllers\Participant\VoucherController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
-Route::prefix('participant')->name('participant.')->group(function () {
+Route::prefix('participant')->middleware('fingerprint')->name('participant.')->group(function () {
     Route::get('/', [HomeController::class, 'show'])->name('home');
 
     Route::get('scan', [ScanController::class, 'show'])->name('scan');

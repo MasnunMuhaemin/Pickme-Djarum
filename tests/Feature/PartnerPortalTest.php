@@ -133,18 +133,29 @@ class PartnerPortalTest extends TestCase
             ->where('previous.9.month', now()->subWeeks(10)->startOfWeek()->format('Y-m')));
     }
 
-    public function test_kuota_top_up_is_done_by_admin_not_partner(): void
+    public function test_kuota_top_up_by_partner_or_admin(): void
     {
         $kuota = Partner::create(['name' => 'Pulsa Jaya', 'type' => 'kuota', 'pin_hash' => Hash::make('3690'), 'status' => 'active']);
         $done = $this->voucher($kuota, 'KGRKUOTA1', 'pending_process', 'kuota');
         $wrong = $this->voucher($kuota, 'KGRKUOTA2', 'pending_process', 'kuota');
         $done->update(['destination' => '081234567890']);
 
-        // Mitra kuota tidak punya menu antrean lagi, dan kode pulsa/kuota tidak ditukar lewat cek kode.
-        $this->login('3690');
-        $this->get('/mitra/antrean')->assertNotFound();
-        $this->get('/mitra/kode/KGRKUOTA1')->assertSessionHas('mitra_check.state', 'unknown');
+        // Mitra biasa tidak punya antrean.
+        $this->login();
+        $this->get('/mitra/antrean')->assertForbidden();
         $this->post('/mitra/keluar');
+
+        // Mitra kuota melihat antrean; kode pulsa/kuota tidak ditukar lewat cek kode.
+        $this->login('3690');
+        $this->get('/mitra/antrean')->assertInertia(fn ($page) => $page->component('partner/antrean')->has('items', 2));
+        $this->get('/mitra/kode/KGRKUOTA1')->assertSessionHas('mitra_check.state', 'unknown');
+        $extra = $this->voucher($kuota, 'KGRKUOTA9', 'pending_process', 'kuota');
+        $this->post("/mitra/antrean/{$extra->id}/selesai")->assertSessionHas('status', 'Top up ditandai selesai');
+        $this->assertSame('done', $extra->fresh()->status);
+        $this->assertNotNull($extra->fresh()->redeemed_at);
+        $this->post('/mitra/keluar');
+
+        // Admin juga bisa menyelesaikan top up yang sama dari CMS.
 
         $this->actingAs(User::factory()->create(['is_admin' => true]));
         $this->get('/admin/pemenuhan?tab=topup')->assertInertia(fn ($page) => $page->has('rows.topup', 2)->where('counts.topup', 2));

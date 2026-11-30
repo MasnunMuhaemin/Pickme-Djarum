@@ -82,9 +82,9 @@ export function LimePage({
             </div>
 
             <div className={cn('bg-cream relative -mt-7 flex flex-1 flex-col rounded-t-[2rem] px-5 pt-6 pb-6 md:px-8 md:pt-8', panelClassName)}>
-                <div className="flex-1 md:mx-auto md:w-full md:max-w-[720px]">{children}</div>
+                <div className="flex-1 md:mx-auto md:w-full">{children}</div>
                 {footer && (
-                    <div className="bg-cream sticky bottom-[var(--nav-h,0px)] -mx-5 mt-6 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:mx-auto md:w-full md:max-w-[720px] md:px-0">
+                    <div className="bg-cream sticky bottom-[var(--nav-h,0px)] -mx-5 mt-6 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] md:static md:mx-auto md:w-full md:px-0">
                         {footer}
                     </div>
                 )}

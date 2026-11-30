@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\EmergencyController;
 use App\Http\Controllers\Admin\FulfillmentController;
 use App\Http\Controllers\Admin\GeneratorController;
+use App\Http\Controllers\Admin\MapController;
 use App\Http\Controllers\Admin\MasterDataController;
 use App\Http\Controllers\Admin\MysteryGiftController;
 use App\Http\Controllers\Admin\PartnerController;
@@ -105,6 +106,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
     Route::put('master-data/titik/{outlet}', [MasterDataController::class, 'updateOutlet'])->name('master-data.titik.update');
     Route::post('master-data/area', [MasterDataController::class, 'storeArea'])->name('master-data.area.store');
     Route::post('master-data/area/{area}/antar', [MasterDataController::class, 'toggleDelivery'])->name('master-data.area.antar');
+    Route::post('master-data/area/{area}/titik', [MasterDataController::class, 'updateAreaPoint'])->name('master-data.area.titik');
 
     // A7 Pengaturan dan tombol darurat
     Route::get('pengaturan', [SettingsController::class, 'index'])->name('pengaturan');
@@ -121,8 +123,12 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
     Route::put('pengguna/peserta/{participant}', [UserController::class, 'updateParticipant'])->name('pengguna.peserta.update');
     Route::post('pengguna/peserta/{participant}/pin', [UserController::class, 'resetParticipantPin'])->name('pengguna.peserta.pin');
     Route::post('pengguna/peserta/{participant}/blokir', [UserController::class, 'toggleBlock'])->name('pengguna.peserta.blokir');
+    Route::post('pengguna/peserta/{participant}/lepas-perangkat', [UserController::class, 'releaseDevice'])->name('pengguna.peserta.lepas-perangkat');
 
     // A8 Log aktivitas
+    // Peta: titik warung dan mitra, sebaran peserta per pita waktu tempuh.
+    Route::get('peta', [MapController::class, 'index'])->name('peta');
+    Route::get('peta/ekspor', [MapController::class, 'export'])->name('peta.ekspor');
     Route::get('log', [ActivityLogController::class, 'index'])->name('log');
     Route::get('log/ekspor', [ActivityLogController::class, 'export'])->name('log.ekspor');
     Route::post('log/hapus-massal', [ActivityLogController::class, 'destroyMany'])->name('log.hapus-massal');

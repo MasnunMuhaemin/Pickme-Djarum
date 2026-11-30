@@ -173,6 +173,7 @@ class MasterDataController extends Controller
         return Inertia::render('admin/master-area', [
             'areas' => Area::withCount('coveringOutlets')->orderBy('name')->get()->map(fn (Area $a) => [
                 'id' => $a->id, 'name' => $a->name, 'delivery' => (bool) $a->is_delivery_area, 'outlets' => $a->covering_outlets_count,
+                'location' => $a->lat !== null ? "{$a->lat}, {$a->lng}" : '',
             ]),
         ]);
     }
@@ -340,10 +341,20 @@ class MasterDataController extends Controller
         return back()->with('status', "Warung {$outlet->code} diperbarui.".($fixed ? " {$fixed} hadiah kosong diisi ulang." : ''));
     }
 
+    /** Titik tengah area kos untuk pin area di CMS Peta. Kosong = pin area tidak tampil. */
+    public function updateAreaPoint(Request $request, Area $area): RedirectResponse
+    {
+        $data = $request->validate(['location' => $this->outletRules()['location']]);
+        $area->update(self::coordinates($data['location'] ?? null));
+        ActivityLogger::log('master.area', 'area', $area->id, ['action' => 'point', 'name' => $area->name], $request->user());
+
+        return back()->with('status', "Titik area {$area->name} diperbarui.");
+    }
+
     public function storeArea(Request $request): RedirectResponse
     {
-        $data = $request->validate(['name' => ['required', 'string', 'max:60', 'unique:areas,name'], 'delivery' => ['boolean']]);
-        $area = Area::create(['name' => $data['name'], 'is_delivery_area' => (bool) ($data['delivery'] ?? false)]);
+        $data = $request->validate(['name' => ['required', 'string', 'max:60', 'unique:areas,name'], 'delivery' => ['boolean'], 'location' => $this->outletRules()['location']]);
+        $area = Area::create(['name' => $data['name'], 'is_delivery_area' => (bool) ($data['delivery'] ?? false), ...self::coordinates($data['location'] ?? null)]);
         ActivityLogger::log('master.area', 'area', $area->id, ['action' => 'create', 'name' => $area->name], $request->user());
 
         return back()->with('status', "Area {$area->name} ditambahkan.");

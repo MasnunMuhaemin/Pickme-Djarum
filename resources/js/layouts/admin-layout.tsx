@@ -13,6 +13,7 @@ import {
     Home,
     LayoutGrid,
     LogOut,
+    Map as MapIcon,
     Menu,
     Search,
     SlidersHorizontal,
@@ -23,7 +24,7 @@ import {
     Wallet,
     X,
 } from 'lucide-react';
-import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useState } from 'react';
 
 type Badges = { fulfillment: number; dispatch: number };
 type AdminShared = {
@@ -54,6 +55,7 @@ const menu: { key: string; label: string; href: string; icon: LucideIcon; badge?
     { key: 'peringkat', label: 'Peringkat', href: '/admin/peringkat', icon: Trophy, group: 'Data' },
     { key: 'mystery-gift', label: 'Mystery gift', href: '/admin/mystery-gift', icon: Star, group: 'Data' },
     { key: 'md-warung', label: 'Warung', href: '/admin/master-data/warung', icon: Store, group: 'Data' },
+    { key: 'peta', label: 'Peta', href: '/admin/peta', icon: MapIcon, group: 'Data' },
     {
         key: 'md-area',
         label: 'Master data',
@@ -313,7 +315,10 @@ export default function AdminLayout({
                         <h1 className="text-[26px] leading-tight font-extrabold tracking-tight">{title}</h1>
                         {subtitle && <p className="text-ink/50 mt-0.5 text-[12px]">{subtitle}</p>}
                         {sectionTabs && (
-                            <nav aria-label="Bagian" className="border-ink/10 mt-4 flex gap-5 overflow-x-auto border-b [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                            <nav
+                                aria-label="Bagian"
+                                className="border-ink/10 mt-4 flex gap-5 overflow-x-auto border-b [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                            >
                                 {sectionTabs.map((tab) => (
                                     <Link
                                         key={tab.key}
@@ -391,36 +396,50 @@ export default function AdminLayout({
     );
 }
 
+/*
+ * Status memuat disimpan di luar komponen: saat pindah menu, layout lama diganti layout baru, dan penanda harus tetap
+ * tampil sampai halaman baru benar-benar tergambar, bukan hilang bersama layout lama.
+ */
+let navLoading = false;
+let navTimer: number | undefined;
+const navListeners = new Set<() => void>();
+const setNavLoading = (value: boolean) => {
+    navLoading = value;
+    navListeners.forEach((fn) => fn());
+};
+const showNav = () => {
+    window.clearTimeout(navTimer);
+    navTimer = window.setTimeout(() => setNavLoading(true), 150);
+};
+const hideNav = () => {
+    window.clearTimeout(navTimer);
+    // Tunggu dua frame: halaman baru sudah dipasang dan digambar browser, baru penanda ditutup.
+    requestAnimationFrame(() => requestAnimationFrame(() => setNavLoading(false)));
+};
+
+if (typeof window !== 'undefined') {
+    router.on('start', (event) => {
+        if (!event.detail.visit.prefetch) showNav();
+    });
+    // Halaman baru sudah dipasang (termasuk klik menu yang memakai prefetch, tanpa 'start').
+    router.on('navigate', hideNav);
+    // Redirect ke URL yang sama (mis. aksi dengan back()) tidak memicu 'navigate', jadi 'finish' selalu menutup penanda.
+    router.on('finish', hideNav);
+}
+
 /** Penanda memuat admin: tampil bila pindah halaman lebih dari 150 ms (garis Inertia global dimatikan untuk peserta). */
 function useNavigationLoading() {
-    const [loading, setLoading] = useState(false);
-    const timer = useRef<number | undefined>(undefined);
-
-    const show = useCallback(() => {
-        window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => setLoading(true), 150);
+    const [loading, setLoading] = useState(navLoading);
+    useEffect(() => {
+        const sync = () => setLoading(navLoading);
+        navListeners.add(sync);
+        sync();
+        return () => {
+            navListeners.delete(sync);
+        };
     }, []);
 
-    useEffect(() => {
-        const hide = () => {
-            window.clearTimeout(timer.current);
-            setLoading(false);
-        };
-        const offStart = router.on('start', (event) => {
-            if (!event.detail.visit.prefetch) show();
-        });
-        // Klik menu yang menunggu prefetch tidak memicu 'start'/'finish', jadi 'navigate' juga menutupnya.
-        const offFinish = router.on('finish', hide);
-        const offNavigate = router.on('navigate', hide);
-        return () => {
-            hide();
-            offStart();
-            offFinish();
-            offNavigate();
-        };
-    }, [show]);
-
-    return { loading, show };
+    return { loading, show: showNav };
 }
 
 /**

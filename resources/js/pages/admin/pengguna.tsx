@@ -38,6 +38,7 @@ type Peserta = {
     registered: string | null;
     blocked: string | null;
     blocked_reason: string | null;
+    has_device: boolean;
     pin_requested: boolean;
     history: { code: string; outlet: string | null; slot: string | null; at: string | null; status: string; reward: string }[];
 };
@@ -188,6 +189,24 @@ function PesertaPanel({
                             >
                                 <KeyRound className="size-4" /> Buat PIN sementara
                             </Btn>
+                            {p.has_device && (
+                                <Btn
+                                    variant="outline"
+                                    className="h-10 w-full justify-center rounded-full border-2"
+                                    onClick={() =>
+                                        confirm({
+                                            title: `Lepaskan perangkat ${p.name}?`,
+                                            message:
+                                                'Pakai ini bila HP rusak atau diganti. Akun lama tetap ada, tetapi perangkat baru bisa dipakai untuk daftar.',
+                                            confirmLabel: 'Lepaskan perangkat',
+                                            onConfirm: () =>
+                                                router.post(`/admin/pengguna/peserta/${p.id}/lepas-perangkat`, {}, { preserveScroll: true }),
+                                        })
+                                    }
+                                >
+                                    Lepaskan perangkat
+                                </Btn>
+                            )}
                             <div className="grid grid-cols-3 gap-2">
                                 {p.wa ? (
                                     <BtnLink href={p.wa} external variant="outline" className="h-9 justify-center rounded-full border-2">

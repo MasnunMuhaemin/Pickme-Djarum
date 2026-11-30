@@ -7,6 +7,7 @@ use App\Models\ActivityLog;
 use App\Models\Area;
 use App\Models\Claim;
 use App\Models\Participant;
+use App\Models\ParticipantDevice;
 use App\Models\User;
 use App\Support\ActivityLogger;
 use App\Support\Mask;
@@ -85,6 +86,7 @@ class UserController extends Controller
                 'registered' => ($p->registered_at ?? $p->created_at)?->translatedFormat('d M Y'),
                 'blocked' => $p->blocked_at?->translatedFormat('d M Y H:i'),
                 'blocked_reason' => $p->blocked_reason,
+                'has_device' => $p->fingerprint !== null,
                 'pin_requested' => isset($requested[$p->id]) && (! isset($resetDone[$p->id]) || $requested[$p->id] > $resetDone[$p->id]),
                 'history' => $history[$p->id] ?? [],
             ]),
@@ -183,5 +185,15 @@ class UserController extends Controller
         ActivityLogger::log('participant.blocked', 'participant', $participant->id, ['reason' => $data['reason']], $request->user());
 
         return back()->with('status', "{$participant->name} diblokir.");
+    }
+
+    /** Lepaskan ikatan perangkat bila peserta ganti HP: akun bisa daftar/masuk lagi dari perangkat baru. */
+    public function releaseDevice(Request $request, Participant $participant): RedirectResponse
+    {
+        $participant->update(['fingerprint' => null]);
+        ParticipantDevice::where('participant_id', $participant->id)->delete();
+        ActivityLogger::log('participant.device_released', 'participant', $participant->id, [], $request->user());
+
+        return back()->with('status', "Perangkat {$participant->name} dilepaskan.");
     }
 }
