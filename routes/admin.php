@@ -107,6 +107,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
     Route::post('master-data/area', [MasterDataController::class, 'storeArea'])->name('master-data.area.store');
     Route::post('master-data/area/{area}/antar', [MasterDataController::class, 'toggleDelivery'])->name('master-data.area.antar');
     Route::post('master-data/area/{area}/titik', [MasterDataController::class, 'updateAreaPoint'])->name('master-data.area.titik');
+    Route::delete('master-data/area/{area}', [MasterDataController::class, 'destroyArea'])->name('master-data.area.destroy');
 
     // A7 Pengaturan dan tombol darurat
     Route::get('pengaturan', [SettingsController::class, 'index'])->name('pengaturan');

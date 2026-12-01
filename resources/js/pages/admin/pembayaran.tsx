@@ -1,7 +1,7 @@
 import { Btn, DateInput, FieldError, Modal, TextInput, rupiah } from '@/features/admin/ui';
 import AdminLayout from '@/layouts/admin-layout';
 import { cn } from '@/lib/utils';
-import { router, useForm } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
 import { ChevronRight, MessageCircle, Upload } from 'lucide-react';
 import { useState } from 'react';
 
@@ -24,7 +24,7 @@ function StatusChip({ status }: { status: Row['status'] }) {
     );
 }
 
-function CorrectDialog({ row, onClose }: { row: Detail; onClose: () => void }) {
+function CorrectDialog({ row, week, onClose }: { row: Detail; week: 'ini' | 'lalu'; onClose: () => void }) {
     const form = useForm({ count: String(row.count), reason: '' });
     return (
         <Modal open onClose={onClose}>
@@ -46,7 +46,7 @@ function CorrectDialog({ row, onClose }: { row: Detail; onClose: () => void }) {
                 </Btn>
                 <Btn
                     disabled={form.data.count === '' || form.data.reason.trim().length < 5 || form.processing}
-                    onClick={() => form.post(`/admin/mitra/${row.id}/koreksi`, { preserveScroll: true, onSuccess: onClose })}
+                    onClick={() => form.post(`/admin/mitra/${row.id}/koreksi?minggu=${week}`, { preserveScroll: true, onSuccess: onClose })}
                 >
                     Simpan koreksi
                 </Btn>
@@ -56,7 +56,7 @@ function CorrectDialog({ row, onClose }: { row: Detail; onClose: () => void }) {
 }
 
 /** Panel kanan: rincian mitra minggu lalu, foto bukti penukaran, dan tandai dibayar dengan bukti transfer. */
-function DetailPanel({ detail, weekLabel }: { detail: Detail; weekLabel: string }) {
+function DetailPanel({ detail, weekLabel, week }: { detail: Detail; weekLabel: string; week: 'ini' | 'lalu' }) {
     const form = useForm<{ paid_at: string; proof_file: File | null }>({ paid_at: '', proof_file: null });
     const [correcting, setCorrecting] = useState(false);
     const paid = detail.status === 'dibayar';
@@ -64,7 +64,7 @@ function DetailPanel({ detail, weekLabel }: { detail: Detail; weekLabel: string 
     return (
         <section className="rounded-2xl bg-white p-5">
             <h2 className="text-[15px] font-extrabold">
-                {detail.name} ({detail.kind}) · minggu lalu
+                {detail.name} ({detail.kind}) · {week === 'ini' ? 'minggu ini' : 'minggu lalu'}
             </h2>
             <p className="text-ink/50 text-[11px]">{weekLabel}</p>
             <dl className="divide-ink/5 mt-2 divide-y text-[12px]">
@@ -150,7 +150,7 @@ function DetailPanel({ detail, weekLabel }: { detail: Detail; weekLabel: string 
                             className="h-11 w-full justify-center rounded-full"
                             disabled={!form.data.paid_at || !form.data.proof_file || form.processing}
                             onClick={() =>
-                                form.post(`/admin/mitra/${detail.id}/dibayar`, {
+                                form.post(`/admin/mitra/${detail.id}/dibayar?minggu=${week}`, {
                                     forceFormData: true,
                                     preserveScroll: true,
                                     onSuccess: () => form.reset(),
@@ -167,19 +167,21 @@ function DetailPanel({ detail, weekLabel }: { detail: Detail; weekLabel: string 
                 </>
             )}
             {detail.correction && <p className="text-ink/55 mt-2 text-[11px]">Koreksi: {detail.correction}</p>}
-            {correcting && <CorrectDialog row={detail} onClose={() => setCorrecting(false)} />}
+            {correcting && <CorrectDialog row={detail} week={week} onClose={() => setCorrecting(false)} />}
         </section>
     );
 }
 
 /** A5 Mitra dan pembayaran · Rekap mingguan (desain): tabel minggu lalu dan panel mitra terpilih. */
 export default function Pembayaran({
-    lastWeekLabel,
+    week,
+    weekLabel,
     rows,
     detail,
     summary,
 }: {
-    lastWeekLabel: string;
+    week: 'ini' | 'lalu';
+    weekLabel: string;
     rows: Row[];
     detail: Detail | null;
     summary: { partners: number; vouchers: number; value: number };
@@ -192,11 +194,32 @@ export default function Pembayaran({
         >
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[13px] font-extrabold">
-                    Minggu lalu · {summary.partners} mitra · {summary.vouchers} voucher · {rupiah(summary.value)}
+                    {week === 'ini' ? 'Minggu ini' : 'Minggu lalu'} · {summary.partners} mitra · {summary.vouchers} voucher · {rupiah(summary.value)}
                 </p>
-                <a href="/admin/pembayaran/ekspor" className="border-ink rounded-full border-2 bg-white px-4 py-1.5 text-[12px] font-extrabold">
-                    Ekspor CSV
-                </a>
+                <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex rounded-full border border-[#ece6cc] bg-white p-1">
+                        {(
+                            [
+                                ['lalu', 'Minggu lalu'],
+                                ['ini', 'Minggu ini'],
+                            ] as const
+                        ).map(([key, label]) => (
+                            <Link
+                                key={key}
+                                href={`/admin/pembayaran?minggu=${key}`}
+                                className={cn('rounded-full px-3 py-1 text-[12px] font-extrabold', week === key ? 'bg-ink text-white' : 'text-ink')}
+                            >
+                                {label}
+                            </Link>
+                        ))}
+                    </div>
+                    <a
+                        href={`/admin/pembayaran/ekspor?minggu=${week}`}
+                        className="border-ink rounded-full border-2 bg-white px-4 py-1.5 text-[12px] font-extrabold"
+                    >
+                        Ekspor CSV
+                    </a>
+                </div>
             </div>
 
             <div className="mt-3 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -208,13 +231,21 @@ export default function Pembayaran({
                         <span>Status</span>
                         <span />
                     </div>
-                    {rows.length === 0 && <p className="text-ink/50 py-10 text-center text-[12px]">Belum ada penukaran minggu lalu.</p>}
+                    {rows.length === 0 && (
+                        <p className="text-ink/50 py-10 text-center text-[12px]">
+                            Belum ada penukaran {week === 'ini' ? 'minggu ini' : 'minggu lalu'}.
+                        </p>
+                    )}
                     {rows.map((r) => (
                         <button
                             key={r.id}
                             type="button"
                             onClick={() =>
-                                router.get('/admin/pembayaran', { mitra: r.id }, { preserveScroll: true, preserveState: true, replace: true })
+                                router.get(
+                                    '/admin/pembayaran',
+                                    { mitra: r.id, minggu: week },
+                                    { preserveScroll: true, preserveState: true, replace: true },
+                                )
                             }
                             className={cn(
                                 'grid w-full grid-cols-2 gap-x-3 gap-y-1 rounded-xl px-3 py-3 text-left text-[13px] sm:grid-cols-[minmax(0,1.6fr)_70px_120px_130px_20px] sm:items-center sm:gap-3',
@@ -232,7 +263,7 @@ export default function Pembayaran({
                         </button>
                     ))}
                 </section>
-                {detail && <DetailPanel key={detail.id} detail={detail} weekLabel={lastWeekLabel} />}
+                {detail && <DetailPanel key={detail.id} detail={detail} weekLabel={weekLabel} week={week} />}
             </div>
         </AdminLayout>
     );

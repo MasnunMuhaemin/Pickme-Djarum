@@ -22,6 +22,7 @@ type Outlet = {
     lng: number | null;
 };
 type Partner = { id: number; name: string; lat: number | null; lng: number | null; maps: string | null };
+type ParticipantPoint = { lat: number; lng: number; area: string | null; band: string | null; source: 'gps' | 'area' | 'band' };
 type Area = { id: number; name: string; outlets: number; lat: number | null; lng: number | null };
 type Campus = { name: string; short: string; lat: number; lng: number };
 type Band = { key: string; label: string };
@@ -29,8 +30,6 @@ type Counts = Record<string, number>;
 
 /** Warna pita dari dekat ke jauh (desain). */
 const BAND_COLOR: Record<string, string> = { lt5: '#4d6b17', '5_10': '#8fc31f', '10_20': '#d9ef84', gt20: '#d8c48a' };
-/** Jari-jari cincin di peta (meter). Hanya penanda pita, bukan jarak pasti. */
-const BAND_RADIUS: Record<string, number> = { lt5: 450, '5_10': 900, '10_20': 1600, gt20: 2400 };
 const PIN = 'grid place-items-center border-2 border-white font-extrabold shadow-[0_2px_6px_rgba(0,0,0,0.3)]';
 
 function distanceMeters(aLat: number, aLng: number, bLat: number, bLng: number): number {
@@ -85,6 +84,7 @@ function BandRows({ bands, counts, total }: { bands: Band[]; counts: Counts; tot
 export default function Peta({
     outlets,
     partners,
+    participantPoints,
     areas,
     campus,
     bands,
@@ -93,6 +93,7 @@ export default function Peta({
 }: {
     outlets: Outlet[];
     partners: Partner[];
+    participantPoints: ParticipantPoint[];
     areas: Area[];
     campus: Campus;
     bands: Band[];
@@ -132,6 +133,7 @@ export default function Peta({
         return sum;
     }, [bandsByArea, areaId]);
     const filledTotal = bands.reduce((a, b) => a + (bandTotals[b.key] ?? 0), 0);
+    const bandLabel = useMemo(() => Object.fromEntries(bands.map((b) => [b.key, b.label])), [bands]);
     const outletBands = picked ? (bandsByOutlet[picked.id] ?? {}) : {};
     const outletTotal = bands.reduce((a, b) => a + (outletBands[b.key] ?? 0), 0);
     const pickedAreas = useMemo(() => (picked ? areas.filter((a) => picked.area_ids.includes(a.id)) : []), [areas, picked]);
@@ -157,24 +159,28 @@ export default function Peta({
                 );
             }
             const icon = (html: string, size: number) => L.divIcon({ html, className: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+            // Pin tetes: tidak ada bentuk lingkaran pada titik, mitra, maupun peserta.
+            const pinIcon = (text: string, tone: string, size: number) =>
+                L.divIcon({
+                    html: `<span class="grid place-items-center border-2 border-white font-extrabold shadow-[0_2px_6px_rgba(0,0,0,0.3)] ${tone}" style="width:${size}px;height:${size}px;border-radius:50% 50% 50% 0;transform:rotate(-45deg)"><span class="rotate-45">${text}</span></span>`,
+                    className: '',
+                    iconSize: [size, size + 8],
+                    iconAnchor: [size / 2, size + 8],
+                });
             const group = L.featureGroup();
             if (tab === 'sebaran') {
-                // Cincin dari luar ke dalam supaya cincin dalam tetap terlihat di atas.
-                [...bands].reverse().forEach((b) => {
-                    L.circle([campus.lat, campus.lng], {
-                        radius: BAND_RADIUS[b.key] ?? 1000,
-                        color: '#4d6b17',
-                        weight: 1.5,
-                        dashArray: '6 6',
-                        fillColor: BAND_COLOR[b.key],
-                        fillOpacity: 0.45,
-                    })
-                        .bindTooltip(`${b.label}<br><b>${bandTotals[b.key] ?? 0} peserta</b>`, {
-                            sticky: true,
-                            direction: 'top',
-                            offset: [0, -14],
-                            className: 'peta-label',
-                        })
+                participantPoints.forEach((p) => {
+                    L.marker([p.lat, p.lng], { icon: pinIcon('', 'bg-[#8fc31f]', 14), keyboard: false })
+                        .bindTooltip(
+                            `Peserta · ${p.source === 'gps' ? 'GPS' : p.source === 'area' ? 'Perkiraan area' : 'Perkiraan pita'}<br>${p.area ?? '-'} · ${
+                                p.band ? (bandLabel[p.band] ?? p.band) : 'Belum mengisi'
+                            }`,
+                            {
+                                direction: 'top',
+                                offset: [0, -14],
+                                className: 'peta-label',
+                            },
+                        )
                         .addTo(group);
                 });
             }
@@ -186,8 +192,9 @@ export default function Peta({
             shownOutlets.forEach((o) => {
                 const selected = o.id === pickedId;
                 L.marker([o.lat!, o.lng!], {
-                    icon: icon(
-                        `<span class="${PIN} ${selected ? 'size-11 text-[13px] bg-[#0b0b0b] text-[#8fc31f]' : 'size-9 text-[12px] bg-[#8fc31f] text-black'} rounded-full">${o.label}</span>`,
+                    icon: pinIcon(
+                        o.label,
+                        selected ? 'bg-[#0b0b0b] text-[#8fc31f] text-[13px]' : 'bg-[#8fc31f] text-black text-[12px]',
                         selected ? 44 : 36,
                     ),
                     title: `${o.code} · ${o.name}`,
@@ -201,15 +208,7 @@ export default function Peta({
                     .addTo(group);
             });
             shownAreas.forEach((a) => {
-                // Lingkar putus-putus menandai cakupan area, label nama area di tengah.
-                L.circle([a.lat!, a.lng!], {
-                    radius: 320,
-                    color: '#7a5410',
-                    weight: 1.5,
-                    dashArray: '5 6',
-                    fillColor: '#f2d98a',
-                    fillOpacity: 0.18,
-                }).addTo(group);
+                // Tanpa lingkaran: hanya label nama area di titiknya.
                 L.marker([a.lat!, a.lng!], {
                     icon: L.divIcon({
                         html: `<span class="inline-block -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border-2 border-[#7a5410] bg-[#fff6dc] px-2.5 py-1 text-[11px] font-extrabold text-[#7a5410] shadow">${a.name}</span>`,
@@ -223,7 +222,7 @@ export default function Peta({
             });
             shownPartners.forEach((p) => {
                 L.marker([p.lat!, p.lng!], {
-                    icon: icon(`<span class="${PIN} size-8 rounded-lg bg-[#0b0b0b] text-[12px] text-[#8fc31f]">M</span>`, 32),
+                    icon: pinIcon('M', 'bg-[#0b0b0b] text-[#8fc31f] text-[12px]', 32),
                     title: p.name,
                 })
                     .bindTooltip(p.name, { direction: 'top', offset: [0, -14] })
@@ -241,7 +240,7 @@ export default function Peta({
             cancelled = true;
             layer?.remove();
         };
-    }, [tab, filter, pickedId, campus, bands, bandTotals, shownOutlets, shownPartners, shownAreas]);
+    }, [tab, filter, pickedId, campus, shownOutlets, shownPartners, shownAreas, participantPoints, bandLabel]);
 
     useEffect(() => () => void map.current?.remove(), []);
 
@@ -358,12 +357,17 @@ export default function Peta({
                     </div>
                     <p className="absolute bottom-4 left-4 z-[1000] flex gap-4 rounded-2xl bg-white px-4 py-2.5 text-[13px] font-bold shadow">
                         <span className="flex items-center gap-1.5">
-                            <span className="bg-lime size-3 rounded-full" /> Warung
+                            <span className="bg-lime size-3 rounded-sm" /> Warung
                         </span>
+                        {tab === 'sebaran' && (
+                            <span className="flex items-center gap-1.5">
+                                <span className="size-3 rounded-sm border-2 border-white bg-[#8fc31f]" /> Peserta
+                            </span>
+                        )}
                         {tab === 'titik' && (
                             <>
                                 <span className="flex items-center gap-1.5">
-                                    <span className="size-3 rounded-full border-2 border-dashed border-[#7a5410] bg-[#fff6dc]" /> Area kos
+                                    <span className="size-3 rounded-sm border-2 border-[#7a5410] bg-[#fff6dc]" /> Area kos
                                 </span>
                                 <span className="flex items-center gap-1.5">
                                     <span className="size-3 rounded-sm bg-[#0b0b0b]" /> Mitra

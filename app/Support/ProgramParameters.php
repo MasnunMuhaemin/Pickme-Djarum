@@ -25,6 +25,10 @@ class ProgramParameters
                 'label' => 'Peluang peserta mendapat mystery gift di cap ke-5', 'unit' => '%', 'min' => 0, 'max' => 100,
             ],
             'participant.destination_max_failures' => ['label' => 'Batas salah nomor tujuan', 'unit' => 'kali', 'min' => 1, 'max' => 10],
+            'participant.daily_claim_limit' => [
+                'label' => 'Batas klaim per nomor per hari', 'unit' => 'kali', 'min' => 0, 'max' => 30,
+                'note' => '0 = tanpa batas. Batas tetap dihitung setelah peserta mengklaim.',
+            ],
             'participant.min_age' => ['label' => 'Batas usia pendaftar', 'unit' => 'tahun', 'min' => 17, 'max' => 30],
         ];
     }

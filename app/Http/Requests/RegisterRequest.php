@@ -15,7 +15,7 @@ class RegisterRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'min:2', 'max:40'],
-            'whatsapp' => ['required', 'string', 'regex:/^08[0-9]{8,11}$/', 'unique:participants,whatsapp'],
+            'whatsapp' => ['required', 'string', 'regex:/^08[1-9][0-9]{7,10}$/', 'unique:participants,whatsapp'],
             'birth_date' => ['required', 'date', 'before:today'],
             'area_id' => ['required', 'exists:areas,id'],
             'travel_band' => ['required', 'in:'.implode(',', array_keys(config('participant.travel_bands')))],

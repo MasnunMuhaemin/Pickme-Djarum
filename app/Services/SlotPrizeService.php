@@ -88,17 +88,17 @@ class SlotPrizeService
      */
     public function stock(): array
     {
-        $boards = Board::count();
+        // Setelah generator jalan, pakai papan dan slot yang benar-benar ada sebagai sumber angka.
+        $filled = Slot::exists();
+        $boards = $filled ? Board::whereHas('slots')->count() : Board::count();
         $types = VoucherType::all();
         $voucher = (int) $types->sum('quantity');
-        // Belum diatur: papan lama yang sudah berisi memakai isi sebenarnya, papan baru memakai bawaan.
-        $filled = Slot::exists();
         $limited = (int) Setting::get('stock_limited', $filled ? Slot::where('prize_type', 'limited')->count() : $boards * 4);
         $merch = (int) Setting::get('stock_merch', $filled ? Slot::where('prize_type', 'merch')->count() : max(0, $boards * 25 - $voucher - $limited));
 
         return [
             'boards' => $boards,
-            'slots' => $boards * 25,
+            'slots' => $filled ? Slot::count() : $boards * 25,
             'voucher' => $voucher,
             'merch' => $merch,
             'limited' => $limited,

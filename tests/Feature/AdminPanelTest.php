@@ -212,9 +212,11 @@ class AdminPanelTest extends TestCase
         $this->actingAs($this->admin)->get('/admin/pengaturan')->assertOk();
         $values = collect(ProgramParameters::editable())->mapWithKeys(fn ($m, $k) => [str_replace('.', '__', $k) => (int) config($k)])->all();
         $values['participant__flags__late_code_minutes'] = 45;
+        $values['participant__daily_claim_limit'] = 5;
 
         $this->post('/admin/pengaturan', ['values' => $values])->assertRedirect();
         $this->assertSame('45', Setting::get('param.participant.flags.late_code_minutes'));
+        $this->assertSame('5', Setting::get('param.participant.daily_claim_limit'));
         $this->assertDatabaseHas('activity_logs', ['action' => 'settings.updated']);
 
         // Nilai tersimpan diterapkan saat aplikasi berjalan.
@@ -291,8 +293,8 @@ class AdminPanelTest extends TestCase
         // Satu warung mencakup banyak area kos; area pertama jadi area utama.
         $this->assertEqualsCanonicalizing([$first->id, $second->id], $outlet->areas()->pluck('areas.id')->all());
         $this->assertSame($first->id, $outlet->area_id);
-        // Papan baru kosong sampai diisi generator kode unik.
-        $this->assertSame(0, $outlet->board->slots()->count());
+        // Generator sudah terkunci: papan warung baru langsung terisi dari sisa stok.
+        $this->assertSame(25, $outlet->board->slots()->count());
         $this->post('/admin/generator/isi')->assertSessionHasNoErrors();
         $this->assertSame(25, $outlet->board->slots()->count());
         $this->assertSame(0, $outlet->board->slots()->whereNull('voucher_type_id')->whereIn('prize_type', ['voucher', 'token', 'bensin'])->count());
@@ -439,6 +441,21 @@ class AdminPanelTest extends TestCase
 
         $this->post("/admin/pengguna/peserta/{$p->id}/blokir")->assertRedirect();
         $this->assertNull($p->fresh()->blocked_at);
+    }
+
+    public function test_area_can_be_deleted_only_when_unused(): void
+    {
+        $unused = Area::create(['name' => 'Area Kosong Hapus']);
+        $used = Area::first();
+        $p = $this->participant();
+        $p->update(['area_id' => $used->id]);
+        $this->actingAs($this->admin);
+
+        $this->delete("/admin/master-data/area/{$used->id}")->assertSessionHasErrors('area');
+        $this->assertDatabaseHas('areas', ['id' => $used->id]);
+
+        $this->delete("/admin/master-data/area/{$unused->id}")->assertRedirect();
+        $this->assertDatabaseMissing('areas', ['id' => $unused->id]);
     }
 
     public function test_server_search_on_log_and_photos_and_partner_can_be_edited(): void
@@ -706,10 +723,14 @@ kalimat dua
     {
         $this->actingAs($this->admin);
         $area = Area::first();
+        $area->update(['lat' => -6.9755, 'lng' => 107.6262]);
         $a = $this->participant('081277770001');
-        $a->update(['travel_band' => 'lt5', 'area_id' => $area->id]);
+        $a->update(['travel_band' => 'lt5', 'area_id' => $area->id, 'kos_lat' => -6.9733, 'kos_lng' => 107.6301]);
         $b = $this->participant('081277770002');
         $b->update(['travel_band' => 'gt20', 'area_id' => $area->id]);
+        $blankArea = Area::create(['name' => 'Tanpa Titik']);
+        $c = $this->participant('081277770003');
+        $c->update(['travel_band' => 'lt5', 'area_id' => $blankArea->id, 'kos_lat' => null, 'kos_lng' => null]);
         $outlet = Outlet::firstOrFail();
         $outletArea = Area::findOrFail($outlet->area_id);
         Claim::create(['participant_id' => $a->id, 'outlet_id' => $outlet->id, 'claim_code' => 'KLMP001', 'status' => 'approved']);
@@ -721,6 +742,10 @@ kalimat dua
             ->where("bandsByArea.{$area->id}.gt20", fn ($n) => $n >= 1)
             // Kartu Area mengikuti warung terpilih: area utama warung ikut terkirim.
             ->where('outlets', fn ($rows) => in_array($outletArea->id, collect($rows)->firstWhere('id', $outlet->id)['area_ids'], true))
+            // Titik peserta dikirim tanpa identitas: GPS bila ada, titik area sebagai cadangan.
+            ->where('participantPoints', fn ($points) => collect($points)->contains(fn ($p) => abs($p['lat'] + 6.9733) < 0.0001)
+                && collect($points)->contains(fn ($p) => $p['source'] === 'area' && abs($p['lat'] + 6.9755) < 0.001)
+                && collect($points)->contains(fn ($p) => $p['source'] === 'band'))
             // Peserta unik per warung: dua klaim dari peserta yang sama dihitung satu.
             ->where("bandsByOutlet.{$outlet->id}.lt5", 1));
 

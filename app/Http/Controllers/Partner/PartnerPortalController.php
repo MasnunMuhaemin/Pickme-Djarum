@@ -79,7 +79,7 @@ class PartnerPortalController extends Controller
             if ($this->state($partner, $code, $voucher)[0] !== 'valid') {
                 return false;
             }
-            $voucher->update(['status' => 'redeemed', 'redeemed_at' => now()]);
+            $voucher->update(['status' => 'redeemed', 'redeemed_at' => now(), 'sent_at' => $voucher->sent_at ?? now()]);
             ActivityLogger::log('voucher.redeemed', 'voucher', $voucher->id, [], $partner);
 
             return true;

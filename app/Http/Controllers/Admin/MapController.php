@@ -50,6 +50,8 @@ class MapController extends Controller
         return Inertia::render('admin/peta', [
             'outlets' => $outlets,
             'partners' => $partners,
+            // Titik peserta: GPS bila ada, kalau tidak memakai titik area kos. Tanpa nama dan nomor.
+            'participantPoints' => $this->participantPoints(),
             'areas' => Area::withCount('outlets')->orderBy('name')->get()->map(fn (Area $a) => [
                 'id' => $a->id,
                 'name' => $a->name,
@@ -64,6 +66,47 @@ class MapController extends Controller
             // Peserta yang pernah klaim berhasil di tiap warung, per pita.
             'bandsByOutlet' => $this->bandsByOutlet(),
         ]);
+    }
+
+    /**
+     * Titik peserta untuk peta. Urutan sumber: GPS, titik area kos, lalu perkiraan pita waktu tempuh dari kampus.
+     * Tanpa nama dan nomor.
+     *
+     * @return list<array{lat: float, lng: float, area: ?string, band: ?string, source: string}>
+     */
+    private function participantPoints(): array
+    {
+        $campus = config('participant.campus');
+        $radius = ['lt5' => 450, '5_10' => 900, '10_20' => 1600, 'gt20' => 2400];
+
+        return Participant::with('area:id,name,lat,lng')->get(['id', 'area_id', 'kos_lat', 'kos_lng', 'travel_band'])
+            ->map(function (Participant $p) use ($campus, $radius) {
+                $source = 'band';
+                if ($p->kos_lat !== null && $p->kos_lng !== null) {
+                    $source = 'gps';
+                    $lat = (float) $p->kos_lat;
+                    $lng = (float) $p->kos_lng;
+                } elseif ($p->area?->lat !== null && $p->area?->lng !== null) {
+                    $source = 'area';
+                    // shortcut: titik area ditebar kecil supaya peserta searea tidak bertumpuk. Ganti bila ada GPS penuh.
+                    $lat = (float) $p->area->lat + sin($p->id * 2.4) * 0.00035;
+                    $lng = (float) $p->area->lng + cos($p->id * 1.7) * 0.00035;
+                } else {
+                    // shortcut: tanpa koordinat, pakai pita waktu tempuh sebagai lingkaran perkiraan di sekitar kampus.
+                    $meters = $radius[$p->travel_band] ?? 900;
+                    $angle = deg2rad($p->id * 137.5);
+                    $lat = (float) $campus['lat'] + sin($angle) * $meters / 111320;
+                    $lng = (float) $campus['lng'] + cos($angle) * $meters / (111320 * cos(deg2rad((float) $campus['lat'])));
+                }
+
+                return [
+                    'lat' => $lat,
+                    'lng' => $lng,
+                    'area' => $p->area?->name,
+                    'band' => $p->travel_band,
+                    'source' => $source,
+                ];
+            })->values()->all();
     }
 
     /** Ekspor CSV agregat: jumlah peserta per area dan pita, lalu per warung dan pita. Tanpa data per peserta. */

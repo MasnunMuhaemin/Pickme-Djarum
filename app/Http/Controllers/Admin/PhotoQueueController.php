@@ -33,7 +33,7 @@ class PhotoQueueController extends Controller
                 ->orWhereHas('participant', fn ($p) => $p->where('name', 'like', "%{$search}%")
                     ->when(preg_replace('/\D/', '', $search), fn ($p, $digits) => $p->orWhere('whatsapp', 'like', "%{$digits}%")))
                 ->orWhereHas('voucher', fn ($v) => $v->where('code', 'like', '%'.strtoupper(preg_replace('/[\s-]+/', '', $search)).'%'))))
-            ->with(['participant', 'outlet', 'slot', 'photo', 'voucher.voucherType', 'gifts'])
+            ->with(['participant', 'outlet', 'slot', 'photo', 'voucher.voucherType', 'voucher.partner', 'gifts'])
             ->latest('submitted_at')
             ->paginate(24)
             ->withQueryString();
@@ -95,6 +95,10 @@ class PhotoQueueController extends Controller
                     default => null,
                 },
             'voucher_code' => $claim->voucher?->code,
+            // Detail penukaran: mitra, waktu, dan bukti foto dari voucher (berbeda dengan foto bungkus).
+            'redeemed_by' => $claim->voucher?->partner?->name ?? $claim->voucher?->voucherType?->partner_label,
+            'redeemed_at' => $claim->voucher?->redeemed_at?->format('d M Y H:i'),
+            'proof_url' => $claim->voucher?->proof_path ? route('admin.mitra.bukti-tukar', $claim->voucher) : null,
             'reject_reason' => $claim->reject_reason,
             'rejected_at' => $claim->rejected_at?->format('d M Y H:i'),
         ];

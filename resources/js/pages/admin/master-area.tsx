@@ -2,6 +2,7 @@ import { AddArea, AreaPointDialog } from '@/features/admin/master';
 import { Btn, Card, Chip, Empty, SearchInput, Table, Td, matches, useConfirm } from '@/features/admin/ui';
 import AdminLayout from '@/layouts/admin-layout';
 import { router } from '@inertiajs/react';
+import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 type AreaRow = { id: number; name: string; delivery: boolean; outlets: number; location: string };
@@ -34,19 +35,19 @@ export default function MasterArea({ areas }: { areas: AreaRow[] }) {
                                     <Td className="text-right">
                                         <Btn
                                             variant="outline"
+                                            aria-label={`Hapus area ${a.name}`}
+                                            className="border-[#d0271d] text-[#b42318]"
                                             onClick={() =>
                                                 confirm({
-                                                    title: a.delivery ? `Hapus ${a.name} dari area antar?` : `Jadikan ${a.name} area antar?`,
-                                                    message: a.delivery
-                                                        ? 'Hadiah barang tidak lagi diantar ke alamat di area ini.'
-                                                        : 'Hadiah barang bisa diantar ke alamat di area ini.',
-                                                    confirmLabel: 'Simpan',
-                                                    onConfirm: () =>
-                                                        router.post(`/admin/master-data/area/${a.id}/antar`, {}, { preserveScroll: true }),
+                                                    title: `Hapus area ${a.name}?`,
+                                                    message:
+                                                        'Area yang masih dipakai warung, peserta, atau mitra tidak bisa dihapus. Titik peta dan data area akan hilang.',
+                                                    confirmLabel: 'Hapus area',
+                                                    onConfirm: () => router.delete(`/admin/master-data/area/${a.id}`, { preserveScroll: true }),
                                                 })
                                             }
                                         >
-                                            {a.delivery ? 'Hapus dari area antar' : 'Jadikan area antar'}
+                                            <Trash2 className="size-4" />
                                         </Btn>
                                     </Td>
                                 </tr>

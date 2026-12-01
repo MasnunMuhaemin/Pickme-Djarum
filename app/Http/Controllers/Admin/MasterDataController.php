@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Area;
 use App\Models\Claim;
 use App\Models\Outlet;
+use App\Models\Participant;
 use App\Models\Partner;
 use App\Models\Setting;
 use App\Models\Slot;
@@ -61,11 +62,12 @@ class MasterDataController extends Controller
 
         return Inertia::render('admin/master-warung', [
             'stats' => [
-                'active' => $outlets->where('status', 'active')->count(),
+                'active' => $outlets->filter(fn (Outlet $o) => $o->status === 'active' && ($counts[$o->board?->id]->total ?? 0) > 0)->count(),
                 'paused' => $outlets->where('status', '!=', 'active')->count(),
                 'emptySlots' => Slot::where('status', '!=', 'used')->count(),
                 'qrUsed' => $outlets->filter(fn (Outlet $o) => $usedQr->has($o->id))->count(),
                 'total' => $outlets->count(),
+                'hadiah' => Slot::count(),
             ],
             'outlets' => $outlets->map(fn (Outlet $o) => [
                 'id' => $o->id,
@@ -74,6 +76,7 @@ class MasterDataController extends Controller
                 'area' => $o->area?->name,
                 'used' => (int) ($counts[$o->board?->id]->used ?? 0),
                 'total' => (int) ($counts[$o->board?->id]->total ?? 0),
+                'empty' => ($counts[$o->board?->id]->total ?? 0) === 0,
                 'active' => $o->status === 'active',
                 // QR dianggap teruji setelah ada klaim pertama dari warung ini.
                 'qr_used' => $usedQr->has($o->id),
@@ -315,6 +318,10 @@ class MasterDataController extends Controller
 
         $outlet = $prizes->createOutlet($code, $data['name'], array_map('intval', $data['area_ids']), array_map('intval', $data['voucher_type_ids'] ?? []));
         $outlet->update(['whatsapp' => $data['whatsapp'], ...self::coordinates($data['location'] ?? null)]);
+        // Setelah generator terkunci, warung baru langsung diisi dari sisa stok supaya tidak jadi papan 0/0.
+        if (Setting::get('generator_run_at') || Slot::exists()) {
+            $prizes->fillEmptyBoards();
+        }
         ActivityLogger::log('master.outlet_created', 'outlet', $outlet->id, ['code' => $code], $request->user());
 
         return back()->with('status', "Warung {$code} ditambahkan dengan 25 hadiah. Alamat QR: ".url($code));
@@ -366,6 +373,23 @@ class MasterDataController extends Controller
         ActivityLogger::log('master.area', 'area', $area->id, ['action' => 'delivery', 'delivery' => $area->is_delivery_area], $request->user());
 
         return back()->with('status', "Area {$area->name}: ".($area->is_delivery_area ? 'termasuk' : 'bukan').' area pengiriman.');
+    }
+
+    /** Hapus area kos. Area yang masih dipakai warung, peserta, atau mitra tidak boleh dihapus. */
+    public function destroyArea(Request $request, Area $area): RedirectResponse
+    {
+        $used = Outlet::where('area_id', $area->id)->count()
+            + Participant::where('area_id', $area->id)->count()
+            + Partner::where('area_id', $area->id)->count();
+        if ($used > 0) {
+            return back()->withErrors(['area' => "Area {$area->name} masih dipakai {$used} data. Pindahkan dulu sebelum menghapus."]);
+        }
+
+        ActivityLogger::log('master.area', 'area', $area->id, ['action' => 'delete', 'name' => $area->name], $request->user());
+        // Baris area_outlet ikut terhapus oleh foreign key cascadeOnDelete.
+        $area->delete();
+
+        return back()->with('status', "Area {$area->name} dihapus.");
     }
 
     private function validated(Request $request): array

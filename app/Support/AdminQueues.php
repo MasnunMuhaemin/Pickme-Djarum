@@ -49,7 +49,7 @@ class AdminQueues
     /** Voucher mitra yang kodenya belum dikirim ke peserta lewat WhatsApp. */
     public static function dispatch(): Builder
     {
-        return Voucher::query()->where('type', 'voucher')->where('status', 'sent')->whereNull('sent_at');
+        return Voucher::query()->where('type', 'voucher')->whereNull('sent_at')->whereIn('status', ['sent', 'redeemed']);
     }
 
     /** @return array{fulfillment: int, dispatch: int} */

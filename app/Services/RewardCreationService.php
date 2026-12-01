@@ -7,6 +7,7 @@ use App\Models\Gift;
 use App\Models\MysteryAccess;
 use App\Models\MysteryPrize;
 use App\Models\Participant;
+use App\Models\Partner;
 use App\Models\Setting;
 use App\Models\Slot;
 use App\Models\Voucher;
@@ -87,7 +88,8 @@ class RewardCreationService
             'type' => $type,
             'source' => $source,
             'voucher_type_id' => $voucherType?->id,
-            'partner_id' => $voucherType?->partner_id,
+            'partner_id' => $voucherType?->partner_id
+                ?? ($type === 'voucher' ? Partner::where('outlet_id', $claim->outlet_id)->where('type', 'outlet')->value('id') : null),
             'value' => $voucherType?->value ?? (int) config("participant.prize_values.{$type}", 0),
             'status' => match (true) {
                 // Pulsa/kuota: peserta mengisi nomor HP dulu, lalu admin mengisinya di Pemenuhan › Top up.

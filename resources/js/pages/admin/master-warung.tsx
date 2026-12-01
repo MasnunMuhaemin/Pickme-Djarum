@@ -8,8 +8,16 @@ import type { LucideIcon } from 'lucide-react';
 import { CirclePause, MapPin, Printer, QrCode, ScanLine } from 'lucide-react';
 import { useState } from 'react';
 
-type Row = OutletRow & { area: string | null; used: number; total: number; active: boolean; qr_used: boolean; qr_tested: string | null };
-type Stats = { active: number; paused: number; emptySlots: number; qrUsed: number; total: number };
+type Row = OutletRow & {
+    area: string | null;
+    used: number;
+    total: number;
+    empty: boolean;
+    active: boolean;
+    qr_used: boolean;
+    qr_tested: string | null;
+};
+type Stats = { active: number; paused: number; emptySlots: number; qrUsed: number; total: number; hadiah: number };
 
 function StatCard({ label, value, hint, icon: Icon, tone }: { label: string; value: string | number; hint: string; icon: LucideIcon; tone: string }) {
     return (
@@ -44,7 +52,7 @@ export default function MasterWarung({
     const rows = outlets.filter((o) => matches(q, o.code, o.name, o.area, ...o.areas));
 
     return (
-        <AdminLayout active="md-warung" title="Warung" subtitle={`${stats.total} warung, ${stats.total * 25} hadiah`}>
+        <AdminLayout active="md-warung" title="Warung" subtitle={`${stats.total} warung, ${stats.hadiah} hadiah`}>
             <div className="-mt-2 mb-4 flex flex-wrap justify-end gap-2">
                 <Link
                     href="/admin/cetak-voucher"
@@ -81,7 +89,7 @@ export default function MasterWarung({
                 <StatCard
                     label="Hadiah tersisa"
                     value={stats.emptySlots}
-                    hint={`dari ${stats.total * 25} hadiah`}
+                    hint={`dari ${stats.hadiah} hadiah`}
                     icon={ScanLine}
                     tone="bg-[#e9e2bf] text-ink"
                 />
@@ -152,6 +160,7 @@ export default function MasterWarung({
                                         >
                                             {o.active ? 'Aktif' : 'Dijeda'}
                                         </span>
+                                        {o.empty && <span className="mt-1 block text-[10px] font-bold text-[#b07a12]">Belum terisi</span>}
                                     </td>
                                     <td className="py-2.5 pr-3">
                                         {/* Tombol aksi tidak ikut membuka detail baris. */}

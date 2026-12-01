@@ -304,6 +304,17 @@ class CustomerFlowTest extends TestCase
         $this->assertDatabaseCount('claims', 2);
     }
 
+    public function test_daily_claim_limit_can_be_turned_off(): void
+    {
+        config(['participant.daily_claim_limit' => 0]);
+        $this->readyParticipant();
+        $this->uploadPhoto(seed: 1);
+        $this->uploadPhoto(seed: 2);
+
+        $this->get('/participant/foto')->assertOk();
+        $this->assertDatabaseCount('claims', 2);
+    }
+
     public function test_consent_is_required_before_claiming(): void
     {
         $this->post('/participant/daftar', $this->register());
@@ -537,6 +548,15 @@ class CustomerFlowTest extends TestCase
 
         $this->post('/participant/daftar', $this->register(whatsapp: '081200000003'))->assertSessionHasErrors('whatsapp');
         $this->assertDatabaseCount('participants', 2);
+    }
+
+    public function test_registration_rejects_non_mobile_indonesian_number(): void
+    {
+        $this->post('/participant/daftar', $this->register(whatsapp: '080012345678'))->assertSessionHasErrors('whatsapp');
+        $this->assertDatabaseCount('participants', 0);
+
+        $this->post('/participant/daftar', $this->register(whatsapp: '081234567890'))->assertRedirect('/participant/persetujuan');
+        $this->assertDatabaseCount('participants', 1);
     }
 
     public function test_registration_is_blocked_on_same_browser_or_device(): void

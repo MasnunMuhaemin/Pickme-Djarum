@@ -387,7 +387,7 @@ export default function Kartu({
                     )}
 
                     {rows.length === 0 && (
-                        <p className="text-ink-soft rounded-2xl bg-white/60 p-4 text-center text-[12px]">
+                        <p className="text-ink-soft mt-4 rounded-2xl bg-white/60 p-4 text-center text-[12px]">
                             {tab === 'weekly' ? 'Belum ada klaim minggu ini.' : 'Belum ada klaim.'}
                         </p>
                     )}

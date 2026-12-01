@@ -20,6 +20,9 @@ type PhotoItem = {
     slot: string | null;
     reward: string | null;
     voucher_code: string | null;
+    redeemed_by: string | null;
+    redeemed_at: string | null;
+    proof_url: string | null;
     reject_reason: string | null;
     rejected_at: string | null;
 };
@@ -184,6 +187,18 @@ export default function AntreanFoto({
                                                 <span key="kode" className="font-mono tracking-wider">
                                                     {open.voucher_code}
                                                 </span>
+                                            ) : (
+                                                '-'
+                                            ),
+                                        ],
+                                        ['Mitra penukar', open.redeemed_by ?? '-'],
+                                        ['Waktu tukar', open.redeemed_at ?? '-'],
+                                        [
+                                            'Foto bukti',
+                                            open.proof_url ? (
+                                                <a key="bukti" href={open.proof_url} target="_blank" rel="noopener noreferrer" className="underline">
+                                                    Lihat foto
+                                                </a>
                                             ) : (
                                                 '-'
                                             ),

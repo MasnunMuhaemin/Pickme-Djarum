@@ -22,6 +22,9 @@ class EnsureClaimOpen
             return to_route('participant.home')
                 ->withErrors(['claim' => 'Program sedang dijeda. Klaimmu aman dan bisa dilanjutkan nanti.']);
         }
+        if (! $outlet->board?->slots()->exists()) {
+            return to_route('participant.home')->withErrors(['full' => 'Papan titik ini belum terisi. Coba titik lain.']);
+        }
 
         return $next($request);
     }
