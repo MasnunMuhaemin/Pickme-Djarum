@@ -104,6 +104,20 @@ class PartnerPortalTest extends TestCase
         $this->assertSame('sent', Voucher::where('code', 'KGROTHER1')->value('status'));
     }
 
+    public function test_voucher_expiry_can_be_configured(): void
+    {
+        config(['participant.voucher_expiry_days' => 2]);
+        $voucher = $this->voucher($this->kopi, 'KGREXPIRE1');
+        $voucher->update(['sent_at' => now()->subDays(3)]);
+        $this->login();
+
+        $this->post('/mitra/cek', ['code' => 'KGREXPIRE1'])->assertSessionHas('mitra_check.state', 'expired');
+
+        // 0 hari = nonaktif, kode lama bisa ditukar lagi.
+        config(['participant.voucher_expiry_days' => 0]);
+        $this->post('/mitra/cek', ['code' => 'KGREXPIRE1'])->assertRedirect('/mitra/kode/KGREXPIRE1');
+    }
+
     public function test_proof_photo_and_weekly_recap(): void
     {
         $this->voucher($this->kopi, 'KGRPHOTO1');

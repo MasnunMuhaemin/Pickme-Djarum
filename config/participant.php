@@ -40,6 +40,9 @@ return [
     // Batas klaim per nomor per hari (PRD FR batas klaim harian). Klaim yang ditolak tidak dihitung. 0 = tanpa batas.
     'daily_claim_limit' => (int) env('DAILY_CLAIM_LIMIT', 2),
 
+    // Masa berlaku voucher sejak dikirim, dihitung dari sent_at (jika ada) atau created_at. 0 = tanpa kadaluarsa.
+    'voucher_expiry_days' => (int) env('VOUCHER_EXPIRY_DAYS', 0),
+
     // Mystery gift di cap ke-5: peluang voucher (persen), sisanya 1 bungkus gratis.
     'mystery_voucher_chance' => (int) env('MYSTERY_VOUCHER_CHANCE', 50),
 

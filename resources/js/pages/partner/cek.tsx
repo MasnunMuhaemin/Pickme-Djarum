@@ -5,11 +5,12 @@ import { useForm } from '@inertiajs/react';
 import { Check } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 
-type Refused = { state: 'redeemed' | 'cancelled' | 'not_mine' | 'not_ready' | 'unknown'; code: string };
+type Refused = { state: 'redeemed' | 'cancelled' | 'not_mine' | 'not_ready' | 'unknown' | 'expired'; code: string };
 
 const REASONS: Record<Refused['state'], { title: string; text: string }> = {
     redeemed: { title: 'Kode ini sudah ditukar', text: 'Voucher hanya bisa ditukar satu kali. Jangan layani lagi dengan kode ini.' },
     cancelled: { title: 'Voucher dibatalkan', text: 'Klaim voucher ini ditolak admin. Jangan layani kode ini.' },
+    expired: { title: 'Voucher kadaluarsa', text: 'Masa berlaku voucher sudah habis. Minta peserta menghubungi admin.' },
     not_mine: { title: 'Bukan voucher mitra ini', text: 'Kode ini milik mitra lain. Arahkan peserta ke mitra yang tepat.' },
     not_ready: { title: 'Voucher belum dikirim', text: 'Kode baru bisa ditukar setelah berstatus terkirim. Minta peserta menunggu.' },
     unknown: { title: 'Kode tidak dikenal', text: 'Periksa lagi kodenya, lalu cek ulang.' },

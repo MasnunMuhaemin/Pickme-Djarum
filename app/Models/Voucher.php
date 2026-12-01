@@ -37,6 +37,18 @@ class Voucher extends Model
         return $this->value ?? (int) config("participant.prize_values.{$this->type}", 0);
     }
 
+    /** Masa berlaku dihitung dari tanggal kirim bila ada, kalau tidak dari tanggal dibuat. 0 = tanpa kadaluarsa. */
+    public function isExpired(): bool
+    {
+        $days = (int) config('participant.voucher_expiry_days');
+        if ($days <= 0) {
+            return false;
+        }
+        $base = $this->sent_at ?? $this->created_at;
+
+        return $base !== null && $base->lt(now()->subDays($days));
+    }
+
     /** Pulsa/kuota: diisi admin ke nomor HP peserta (Pemenuhan › Top up), bukan ditukar dengan kode. */
     public function isKuota(): bool
     {

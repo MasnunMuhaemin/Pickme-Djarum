@@ -255,7 +255,7 @@ class PartnerPortalController extends Controller
         return match ($voucher->status) {
             'redeemed' => ['redeemed', null],
             'cancelled' => ['cancelled', null],
-            'sent' => ['valid', $voucher],
+            'sent' => $voucher->isExpired() ? ['expired', null] : ['valid', $voucher],
             default => ['not_ready', null],
         };
     }

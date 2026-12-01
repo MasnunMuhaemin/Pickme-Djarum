@@ -29,6 +29,10 @@ class ProgramParameters
                 'label' => 'Batas klaim per nomor per hari', 'unit' => 'kali', 'min' => 0, 'max' => 30,
                 'note' => '0 = tanpa batas. Batas tetap dihitung setelah peserta mengklaim.',
             ],
+            'participant.voucher_expiry_days' => [
+                'label' => 'Masa berlaku voucher sejak dikirim', 'unit' => 'hari', 'min' => 0, 'max' => 365,
+                'note' => '0 = tidak ada kadaluarsa. Voucher yang lewat masa berlakunya tidak bisa ditukar mitra.',
+            ],
             'participant.min_age' => ['label' => 'Batas usia pendaftar', 'unit' => 'tahun', 'min' => 17, 'max' => 30],
         ];
     }

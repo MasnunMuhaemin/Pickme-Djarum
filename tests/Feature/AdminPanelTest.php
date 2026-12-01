@@ -213,10 +213,12 @@ class AdminPanelTest extends TestCase
         $values = collect(ProgramParameters::editable())->mapWithKeys(fn ($m, $k) => [str_replace('.', '__', $k) => (int) config($k)])->all();
         $values['participant__flags__late_code_minutes'] = 45;
         $values['participant__daily_claim_limit'] = 5;
+        $values['participant__voucher_expiry_days'] = 7;
 
         $this->post('/admin/pengaturan', ['values' => $values])->assertRedirect();
         $this->assertSame('45', Setting::get('param.participant.flags.late_code_minutes'));
         $this->assertSame('5', Setting::get('param.participant.daily_claim_limit'));
+        $this->assertSame('7', Setting::get('param.participant.voucher_expiry_days'));
         $this->assertDatabaseHas('activity_logs', ['action' => 'settings.updated']);
 
         // Nilai tersimpan diterapkan saat aplikasi berjalan.
