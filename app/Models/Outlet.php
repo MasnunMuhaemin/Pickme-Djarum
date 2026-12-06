@@ -10,9 +10,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Outlet extends Model
 {
-    protected $fillable = ['code', 'name', 'whatsapp', 'area_id', 'status', 'qr_tested_at', 'lat', 'lng'];
+    protected $fillable = ['code', 'name', 'whatsapp', 'area_id', 'status', 'qr_tested_at', 'lat', 'lng', 'archived_at'];
 
-    protected $casts = ['qr_tested_at' => 'datetime'];
+    protected $casts = ['qr_tested_at' => 'datetime', 'archived_at' => 'datetime'];
 
     public function area(): BelongsTo
     {
@@ -29,9 +29,15 @@ class Outlet extends Model
         return $this->hasMany(Claim::class);
     }
 
+    /** Akun mitra bertipe outlet yang memegang PIN warung ini. */
+    public function partner(): HasOne
+    {
+        return $this->hasOne(Partner::class)->where('type', 'outlet');
+    }
+
     public function isActive(): bool
     {
-        return $this->status === 'active' && ! Setting::programPaused();
+        return $this->status === 'active' && $this->archived_at === null && ! Setting::programPaused();
     }
 
     /** Area kos yang dicakup warung ini; area_id tetap menyimpan area pertama untuk tampilan dan laporan. */

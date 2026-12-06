@@ -1,9 +1,10 @@
 import { LimePage } from '@/features/participant/components/lime-page';
 import { logoutParticipant, NoticeSheet, OutlineButton } from '@/features/participant/components/ui';
 import { STAR } from '@/features/participant/rewards';
+import { participantUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Link } from '@inertiajs/react';
-import { ChevronRight, LogOut } from 'lucide-react';
+import { ChevronRight, LogOut, MessageCircle } from 'lucide-react';
 import { useState } from 'react';
 
 type Me = {
@@ -71,14 +72,15 @@ function CardAccent({ flip }: { flip?: boolean }) {
 }
 
 const SHORTCUTS = [
-    { href: '/participant/hadiah', label: 'Hadiahku' },
-    { href: '/participant/kartu', label: 'Leaderboard' },
-    { href: '/participant/scan', label: 'Scan QR papan' },
-    { href: '/participant/lupa-pin', label: 'Lupa PIN' },
+    { href: participantUrl('/hadiah'), label: 'Benefitku' },
+    { href: participantUrl('/kartu'), label: 'Leaderboard' },
+    { href: participantUrl('/scan'), label: 'Scan QR warung' },
+    { href: participantUrl('/lupa-pin'), label: 'Lupa PIN' },
 ];
 
 /** Profil saya: ringkasan cap, peringkat, klaim hari ini, data akun, dan pintasan. */
-export default function Profil({ me }: { me: Me }) {
+export default function Profil({ me, adminWhatsapp }: { me: Me; adminWhatsapp?: string | null }) {
+    const changePinLink = adminWhatsapp ? `https://wa.me/${adminWhatsapp}?text=${encodeURIComponent('Saya ingin merubah PIN')}` : null;
     const [confirmLogout, setConfirmLogout] = useState(false);
     const status = me.is_student ? 'Mahasiswa' : me.is_student === false ? 'Bukan mahasiswa' : 'Belum diisi';
 
@@ -114,6 +116,17 @@ export default function Profil({ me }: { me: Me }) {
                     <Row label="PIN" value="••••" />
                 </div>
             </div>
+            {/* PIN tidak bisa diubah di aplikasi; admin membuat PIN baru setelah memastikan pemilik nomor. */}
+            {changePinLink && (
+                <a
+                    href={changePinLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-3 flex h-12 items-center justify-center gap-2 rounded-full border-2 border-[#0b0b0b] bg-white text-[14px] font-extrabold"
+                >
+                    <MessageCircle className="size-4" /> Ubah PIN lewat WhatsApp admin
+                </a>
+            )}
 
             <h2 className="mt-6 text-[18px] font-extrabold tracking-tight text-[#0b0b0b]">Pintasan</h2>
             <div className="relative mt-2 overflow-hidden rounded-3xl bg-white px-5 py-1">
@@ -138,7 +151,7 @@ export default function Profil({ me }: { me: Me }) {
                 onClose={() => setConfirmLogout(false)}
                 icon={<LogOut className="size-7" />}
                 title="Keluar dari akun?"
-                text="Kamu perlu masuk lagi dengan nomor WhatsApp dan PIN untuk klaim hadiah."
+                text="Kamu perlu masuk lagi dengan nomor WhatsApp dan PIN untuk klaim benefit."
                 primary={{ label: 'Ya, keluar', onClick: logoutParticipant }}
                 secondary={{ label: 'Tidak' }}
             />

@@ -29,8 +29,9 @@ class ConsentController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        if (! $request->boolean('accepted')) {
-            return back()->withErrors(['accepted' => 'Baca sampai bawah dulu untuk melanjutkan.']);
+        // Dua persetujuan wajib: setuju pemakaian data, dan menyatakan data benar serta cukup umur.
+        if (! $request->boolean('accepted') || ! $request->boolean('truthful')) {
+            return back()->withErrors(['accepted' => 'Baca sampai bawah, lalu centang dua persetujuan wajib.']);
         }
 
         $participant = Participant::findOrFail($request->session()->get('participant_id'));

@@ -3,17 +3,23 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\Claim;
 use App\Models\Gift;
+use App\Models\User;
+use App\Models\Partner;
 use App\Models\Voucher;
 use App\Services\RewardCreationService;
 use App\Support\ActivityLogger;
 use App\Support\AdminQueues;
+use App\Support\ExportGuard;
 use App\Support\Mask;
+use App\Support\WaTemplates;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * A3 Antrean pemenuhan. Tab: Top up (pulsa/kuota diisi admin), Token listrik (Berhasil wajib nomor referensi agregator, Gagal wajib alasan
@@ -27,11 +33,14 @@ class FulfillmentController extends Controller
     public function index(Request $request): Response
     {
         $max = (int) config('participant.destination_max_failures');
+        $lihat = $request->query('lihat');
+        $view = $lihat === 'riwayat' ? 'riwayat' : 'antrean';
         $with = ['claim.participant', 'claim.outlet', 'voucherType', 'mysteryPrize'];
 
+        // Gunakan allTopups() dari AdminQueues yang filter berdasarkan voucherType fulfillment='kuota'
         $topups = AdminQueues::topups()->with($with)->oldest('updated_at')->get();
         $tokens = Voucher::with($with)->where('type', 'token')
-            ->whereIn('status', ['pending_process', 'pending_data', 'rejected'])
+            ->whereIn('status', ['pending_process', 'pending_data', 'rejected', 'sent'])
             ->orderByRaw("status = 'pending_process' desc")->oldest()->get();
         $fuel = Voucher::with($with)->where('type', 'bensin')
             ->whereIn('status', ['pending', 'contacted', 'handed_over'])
@@ -41,30 +50,87 @@ class FulfillmentController extends Controller
             ->orderByRaw("status = 'done' asc")->oldest()->get();
         $help = AdminQueues::needsHelp()->with($with)->oldest()->get();
 
-        $rows = [
-            'topup' => $topups->map(fn (Voucher $v) => $this->voucherRow($v, 'topup', $max)),
-            'token' => $tokens->map(fn (Voucher $v) => $this->voucherRow($v, 'token', $max)),
-            'bensin' => $fuel->map(fn (Voucher $v) => $this->voucherRow($v, 'bensin', $max)),
-            'barang' => $goods->map(fn (Gift $g) => $this->giftRow($g)),
-            'bantuan' => $help->map(fn (Voucher $v) => $this->voucherRow($v, 'bantuan', $max)),
-        ];
+        // counts: untuk antrean view, hitung dari AdminQueues topups (hanya pending_process)
         $counts = [
-            'topup' => $topups->count(),
+            'topup' => AdminQueues::topups()->count(),
             'token' => AdminQueues::tokens()->count(),
             'bensin' => AdminQueues::fuel()->count(),
             'barang' => AdminQueues::goods()->count(),
             'bantuan' => $help->count(),
         ];
+
+        // historyCounts: untuk riwayat view, hitung total voucher kuota (dari allTopups)
+        $historyCounts = [
+            'topup' => AdminQueues::allTopups()->count(),
+            'token' => Voucher::where('type', 'token')->count(),
+            'bensin' => Voucher::where('type', 'bensin')->count(),
+            'barang' => AdminQueues::goods()->count(),
+            'bantuan' => AdminQueues::needsHelp()->count(),
+        ];
+
+        $rows = $this->rows($request, $view, $max);
+
         // Tanpa pilihan tab: buka tab pertama yang ada antreannya.
         $tab = in_array($request->query('tab'), self::TABS, true)
             ? $request->query('tab')
             : (collect(self::TABS)->first(fn ($t) => $counts[$t] > 0) ?? 'topup');
 
-        return Inertia::render('admin/pemenuhan', ['tab' => $tab, 'counts' => $counts, 'rows' => $rows]);
+        return Inertia::render('admin/pemenuhan', [
+            'tab' => $tab, 'counts' => $counts, 'rows' => $rows,
+            'from' => $request->query('dari'), 'to' => $request->query('sampai'),
+            'view' => $view, 'historyCounts' => $historyCounts,
+        ]);
+    }
+
+    /** Baris tiap tab untuk tampilan antrean/riwayat; dipakai halaman dan export supaya CSV sama dengan layar. */
+    private function rows(Request $request, string $view, int $max): array
+    {
+        $with = ['claim.participant', 'claim.outlet', 'voucherType', 'mysteryPrize'];
+        // Filter tanggal di layar (dari/sampai) berdasarkan waktu terakhir diperbarui.
+        $day = fn ($v) => is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) ? $v : null;
+        $from = $day($request->query('dari'));
+        $to = $day($request->query('sampai'));
+        $date = fn ($q) => $q->when($from, fn ($q) => $q->whereDate('updated_at', '>=', $from))
+            ->when($to, fn ($q) => $q->whereDate('updated_at', '<=', $to));
+
+        // Selalu ambil semua data voucher untuk rows
+        // Query langsung semua voucher type 'voucher' untuk topup section
+        $topupsAll = Voucher::with($with)->where('type', 'voucher')->tap($date)->get();
+        $tokensAll = Voucher::with($with)->where('type', 'token')->tap($date)->get();
+        $fuelAll = Voucher::with($with)->where('type', 'bensin')->tap($date)->get();
+        $goodsAll = Gift::with('claim.participant', 'claim.outlet')->whereIn('type', AdminQueues::GIFT_TYPES)->tap($date)->get();
+        // Untuk bantuan: ambil vouchers dengan status needs_admin atau pending_process (sudah melalui help)
+        $helpAll = Voucher::with($with)->whereIn('status', ['needs_admin', 'pending_process'])->tap($date)->get();
+
+        $topupRows = $topupsAll->map(fn (Voucher $v) => $this->voucherRow($v, 'topup', $max, $request));
+        $tokenRows = $tokensAll->map(fn (Voucher $v) => $this->voucherRow($v, 'token', $max, $request));
+        $fuelRows = $fuelAll->map(fn (Voucher $v) => $this->voucherRow($v, 'bensin', 0, $request));
+        $goodsRows = $goodsAll->map(fn (Gift $g) => $this->giftRow($g, $request));
+        $helpRows = $helpAll->map(fn (Voucher $v) => $this->voucherRow($v, 'bantuan', 0, $request));
+
+        if ($view === 'antrean') {
+            // Filter antrean: hanya tampilkan yang belum selesai dan bukan rejected
+            $topupRows = $topupRows->filter(fn ($r) => !$r['done'] && $r['status'] !== 'handed_over' && $r['status'] !== 'sent' && $r['status'] !== 'rejected');
+            $tokenRows = $tokenRows->filter(fn ($r) => !$r['done'] && $r['status'] !== 'handed_over' && $r['status'] !== 'sent' && $r['status'] !== 'rejected');
+            $fuelRows = $fuelRows->filter(fn ($r) => $r['status'] !== 'handed_over' && !$r['done'] && $r['status'] !== 'sent' && $r['status'] !== 'rejected');
+            $goodsRows = $goodsRows->filter(fn ($r) => !$r['done']);
+            $helpRows = $helpRows->filter(fn ($r) => !$r['done']);
+        }
+        // Jika view riwayat, tampilkan semua tanpa filter (sudah di atas)
+
+        $rows = [
+            'topup' => $topupRows->values()->all(),
+            'token' => $tokenRows->values()->all(),
+            'bensin' => $fuelRows->values()->all(),
+            'barang' => $goodsRows->values()->all(),
+            'bantuan' => $helpRows->values()->all(),
+        ];
+
+        return $rows;
     }
 
     /** Satu baris antrean voucher (top up, token, bensin, perlu bantuan) dalam bentuk yang sama untuk daftar dan detail. */
-    private function voucherRow(Voucher $v, string $kind, int $max): array
+    private function voucherRow(Voucher $v, string $kind, int $max, Request $req): array
     {
         $participant = $v->claim?->participant;
         [$label, $done] = match ($v->status) {
@@ -75,6 +141,8 @@ class FulfillmentController extends Controller
             'pending' => ['Menunggu dihubungi', false],
             'contacted' => ['Dihubungi', false],
             'handed_over' => ['Diserahkan', true],
+            'sent' => ['Token terkirim', true],
+            'done' => ['Sudah di-top up', true],
             default => [$v->status, true],
         };
         $prize = match (true) {
@@ -83,11 +151,12 @@ class FulfillmentController extends Controller
             $v->type === 'bensin' => 'Bensin tunai',
             default => $v->voucherType?->name ?? 'Pulsa/kuota',
         };
-        $message = match ($kind) {
-            'bensin' => 'Halo, hadiah bensin tunai PICKME kamu siap diserahkan. Kapan bisa ditemui?',
-            'bantuan' => 'Halo, nomor tujuan hadiah PICKME kamu belum berhasil diproses. Boleh kirim nomor yang benar?',
-            default => 'Halo, ini admin PICKME soal hadiah kamu.',
-        };
+        // Teks pesan diatur admin di Pengaturan > Pesan WhatsApp.
+        $message = WaTemplates::render(match ($kind) {
+            'bensin' => 'fuel',
+            'bantuan' => 'help',
+            default => 'prize_general',
+        }, ['nama' => $participant?->name]);
 
         return [
             'key' => "v{$v->id}",
@@ -95,7 +164,7 @@ class FulfillmentController extends Controller
             'kind' => $kind,
             'type' => $v->type,
             'name' => $participant?->name ?? '-',
-            'whatsapp' => $participant?->whatsapp,
+            'whatsapp' => Mask::forAdmin($participant?->whatsapp),
             'prize' => $prize,
             'value' => $this->rupiah($v->amount()),
             'status' => $v->status,
@@ -103,20 +172,88 @@ class FulfillmentController extends Controller
             'done' => $done,
             'at' => $v->updated_at?->format('d/m H:i'),
             'claim' => $v->claim?->claim_code,
+            'claim_id' => $v->claim_id,
+            'participant_id' => $v->claim?->participant_id,
             'outlet' => $v->claim?->outlet ? "{$v->claim->outlet->code} · {$v->claim->outlet->name}" : null,
-            'destination' => $v->destination,
+            'destination' => Mask::forAdmin($v->destination),
             'failed' => $v->failed_attempts,
             'max' => $max,
             'fail_reason' => $v->fail_reason,
             'handed' => $v->status === 'handed_over' ? trim(($v->processed_at?->format('d M Y') ?? '').' · '.($v->reference ?? '')) : null,
             'wa' => Mask::waLink($participant?->whatsapp, $message),
+            'processed' => $this->computeProcessed($v, $req),
         ];
     }
 
-    private function giftRow(Gift $g): array
+    /** @var array<string, array{by: string, at: ?string}>|null log proses terakhir per "jenis:id", dimuat sekali per permintaan */
+    private ?array $processorLogs = null;
+
+    /** Admin atau mitra kuota yang terakhir memproses item ini, dari log aktivitas. */
+    private function processorLog(string $type, int $id): ?array
+    {
+        if ($this->processorLogs === null) {
+            $actions = ['voucher.topup_done', 'mystery.topup_done', 'voucher.topup_wrong_number', 'token.sent', 'token.failed',
+                'fuel.contacted', 'fuel.handed_over', 'voucher.help_resolved', 'gift.shipped', 'gift.completed'];
+            $logs = ActivityLog::whereIn('action', $actions)->whereIn('actor_type', ['admin', 'partner'])->orderBy('id')->get();
+            $admins = User::whereIn('id', $logs->where('actor_type', 'admin')->pluck('actor_id'))->pluck('name', 'id');
+            $partners = Partner::whereIn('id', $logs->where('actor_type', 'partner')->pluck('actor_id'))->pluck('name', 'id');
+            $this->processorLogs = [];
+            foreach ($logs as $log) {
+                $this->processorLogs["{$log->subject_type}:{$log->subject_id}"] = [
+                    'by' => $log->actor_type === 'partner' ? 'Mitra '.($partners[$log->actor_id] ?? '') : ($admins[$log->actor_id] ?? 'Admin'),
+                    'at' => $log->created_at?->format('d/m/Y H:i'),
+                ];
+            }
+        }
+
+        return $this->processorLogs["{$type}:{$id}"] ?? null;
+    }
+
+    private function computeProcessed(Voucher $v, Request $req, ?string $action = null): ?array
+    {
+        $status = $v->status;
+        $log = $this->processorLog('voucher', $v->id);
+
+        // Gunakan action yang diberikan sebagai parameter, atau turunkan dari status
+        // Jika action tidak diberikan, turunkan dari status, namun pending_process perlu pengecekan khusus
+        $computedAction = $action ?? match ($status) {
+            'handed_over' => 'Mencatat serah terima',
+            'sent' => 'Menandai token berhasil',
+            'done' => 'Menandai sudah di-top up',
+            'needs_admin' => 'Memperbaiki nomor tujuan',
+            'rejected' => 'Menandai nomor tidak bisa diisi',
+            'pending_process' => null, // Akan dicek apakah memiliki indikator resolusi
+            default => null,
+        };
+
+        // Jika action masih null dan status pending_process, cek indikator bahwa voucher
+        // baru saja diselesaikan dari needs_admin (fail_reason null setelah helpResolve)
+        if (!$computedAction && $status === 'pending_process' && $v->fail_reason === null) {
+            $computedAction = 'Memperbaiki nomor tujuan';
+        }
+
+        // Jika masih null, gunakan action default berdasarkan status
+        if (!$computedAction) {
+            $computedAction = match ($status) {
+                'pending_process' => 'Siap diproses',
+                default => 'Unknown',
+            };
+        }
+
+        return [
+            'by' => $log['by'] ?? '-',
+            'at' => $log['at'] ?? null,
+            'action' => $computedAction,
+            'reference' => $v->reference ?? null,
+        ];
+    }
+
+    private function giftRow(Gift $g, Request $req): array
     {
         $participant = $g->claim?->participant;
         $labels = ['pending_address' => 'Menunggu alamat', 'ready_to_ship' => 'Siap kirim', 'shipping' => 'Diantar', 'done' => 'Selesai'];
+
+        $log = $this->processorLog('gift', $g->id);
 
         return [
             'key' => "g{$g->id}",
@@ -124,7 +261,7 @@ class FulfillmentController extends Controller
             'kind' => 'barang',
             'type' => $g->type,
             'name' => $participant?->name ?? '-',
-            'whatsapp' => $participant?->whatsapp,
+            'whatsapp' => Mask::forAdmin($participant?->whatsapp),
             'prize' => $g->type === 'limited_edition' ? 'Limited edition' : 'Merchandise',
             'value' => null,
             'status' => $g->status,
@@ -132,12 +269,20 @@ class FulfillmentController extends Controller
             'done' => $g->status === 'done',
             'at' => $g->updated_at?->format('d/m H:i'),
             'claim' => $g->claim?->claim_code,
+            'claim_id' => $g->claim_id,
+            'participant_id' => $g->claim?->participant_id,
             'outlet' => $g->claim?->outlet ? "{$g->claim->outlet->code} · {$g->claim->outlet->name}" : null,
             'area' => $g->area,
             'address' => $g->address,
             'shipped_at' => $g->shipped_at?->format('d M Y'),
             'completed_at' => $g->completed_at?->format('d M Y'),
-            'wa' => Mask::waLink($participant?->whatsapp, 'Halo, ini admin PICKME soal pengiriman hadiahmu.'),
+            'wa' => Mask::waLink($participant?->whatsapp, WaTemplates::render('goods', ['nama' => $participant?->name])),
+            'processed' => $g->status === 'done' ? [
+                'by' => $log['by'] ?? '-',
+                'at' => $log['at'] ?? null,
+                'action' => 'Menandai selesai diterima',
+                'reference' => null,
+            ] : null,
         ];
     }
 
@@ -187,7 +332,7 @@ class FulfillmentController extends Controller
         abort_unless($voucher->type === 'token' && $voucher->status === 'pending_process', 422);
         $data = $request->validate(
             ['reference' => ['required', 'string', 'max:64']],
-            ['reference.required' => 'Isi nomor referensi dari agregator dulu.'],
+            ['reference.required' => 'Isi nomor referensi dari aggregator dulu.'],
         );
 
         $voucher->update(['status' => 'sent', 'reference' => $data['reference'], 'processed_at' => now(), 'fail_reason' => null]);
@@ -207,7 +352,6 @@ class FulfillmentController extends Controller
 
         $failed = $voucher->failed_attempts + 1;
         $max = (int) config('participant.destination_max_failures');
-        // Peserta mengisi ulang nomor tujuan; setelah batas salah, butuh bantuan admin (PRD FR-16).
         $voucher->update([
             'failed_attempts' => $failed,
             'fail_reason' => $data['reason'],
@@ -248,7 +392,7 @@ class FulfillmentController extends Controller
         $gift->update(['status' => 'shipping', 'shipped_at' => now()]);
         ActivityLogger::log('gift.shipped', 'gift', $gift->id, [], $request->user());
 
-        return back()->with('status', 'Hadiah ditandai sedang dikirim.');
+        return back()->with('status', 'Benefit ditandai sedang dikirim.');
     }
 
     public function giftDone(Request $request, Gift $gift): RedirectResponse
@@ -258,7 +402,28 @@ class FulfillmentController extends Controller
         $this->capFor($gift->type === 'merchandise' ? $gift->claim : null);
         ActivityLogger::log('gift.completed', 'gift', $gift->id, [], $request->user());
 
-        return back()->with('status', 'Hadiah ditandai selesai diterima.');
+        return back()->with('status', 'Benefit ditandai selesai diterima.');
+    }
+
+    /** Export data pemenuhan. */
+    public function export(Request $request): StreamedResponse
+    {
+        ExportGuard::authorizeAndLog($request, 'pemenuhan');
+        $view = $request->query('lihat') === 'riwayat' ? 'riwayat' : 'antrean';
+        $all = collect($this->rows($request, $view, (int) config('participant.destination_max_failures')))->flatten(1);
+
+        return response()->streamDownload(function () use ($all) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, ['Jenis', 'ID', 'Nama', 'WhatsApp', 'Benefit', 'Nilai', 'Status', 'Waktu', 'Klaim', 'Warung', 'Diproses oleh', 'Waktu proses', 'Aksi']);
+            foreach ($all as $row) {
+                fputcsv($out, [
+                    $row['kind'], $row['id'], $row['name'], $row['whatsapp'], $row['prize'],
+                    $row['value'], $row['label'], $row['at'], $row['claim'], $row['outlet'],
+                    $row['processed']['by'] ?? null, $row['processed']['at'] ?? null, $row['processed']['action'] ?? null,
+                ]);
+            }
+            fclose($out);
+        }, $view === 'riwayat' ? 'pemenuhan-riwayat.csv' : 'pemenuhan.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     /** Hadiah klaim selesai diproses admin. Cap sudah dihitung saat klaim, jadi ini hanya pengaman idempoten. */

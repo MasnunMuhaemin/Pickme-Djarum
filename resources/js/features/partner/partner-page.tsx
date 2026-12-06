@@ -1,7 +1,9 @@
+import { ThrottleNotice } from '@/features/participant/components/throttle-notice';
 import { BackLink } from '@/features/participant/components/ui';
 import { STAR } from '@/features/participant/rewards';
 import { useNavDrag } from '@/hooks/use-nav-drag';
 import { useSlidingIndicator } from '@/hooks/use-sliding-indicator';
+import { mitraUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ChevronLeft, ListOrdered, LogOut, ReceiptText, ScanLine } from 'lucide-react';
@@ -39,6 +41,7 @@ export function PartnerPage({
     return (
         <div className="min-h-dvh bg-[#e6e0cd]">
             <Head title={`${title} · Mitra`} />
+            <ThrottleNotice />
             <div
                 className={cn(
                     'bg-cream text-ink relative mx-auto flex min-h-dvh w-full max-w-[430px] flex-col shadow-2xl',
@@ -90,10 +93,10 @@ export function PartnerPage({
  */
 function PartnerNav({ active, kuota }: { active?: string; kuota: boolean }) {
     const items = [
-        { key: 'cek', label: 'Cek kode', href: '/mitra', icon: ScanLine },
+        { key: 'cek', label: 'Cek kode', href: mitraUrl(), icon: ScanLine },
         // Mitra kuota: antrean top up (admin juga bisa menyelesaikannya di CMS).
-        ...(kuota ? [{ key: 'antrean', label: 'Antrean', href: '/mitra/antrean', icon: ListOrdered }] : []),
-        { key: 'rekap', label: 'Rekap', href: '/mitra/rekap', icon: ReceiptText },
+        ...(kuota ? [{ key: 'antrean', label: 'Antrean', href: mitraUrl('/antrean'), icon: ListOrdered }] : []),
+        { key: 'rekap', label: 'Rekap', href: mitraUrl('/rekap'), icon: ReceiptText },
     ];
     // Menu tujuan setelah gestur geser: pil tetap di sana sampai halaman berganti.
     const [leavingTo, setLeavingTo] = useState<string | null>(null);
@@ -141,7 +144,7 @@ function PartnerNav({ active, kuota }: { active?: string; kuota: boolean }) {
                 })}
                 <button
                     type="button"
-                    onClick={() => router.post('/mitra/keluar', {}, { onFinish: () => router.flushAll() })}
+                    onClick={() => router.post(mitraUrl('/keluar'), {}, { onFinish: () => router.flushAll() })}
                     aria-label="Keluar"
                     className={cn(itemClass, 'text-cream hover:bg-white/10')}
                 >

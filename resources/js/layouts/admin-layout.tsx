@@ -1,5 +1,7 @@
+import { PAGE_GUIDES } from '@/features/admin/page-guides';
 import { Btn, BtnLink, Hint, Modal, Req, SelectInput, TextArea } from '@/features/admin/ui';
 import { useSlidingIndicator } from '@/hooks/use-sliding-indicator';
+import { adminUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import type { LucideIcon } from 'lucide-react';
@@ -7,14 +9,17 @@ import {
     AlertTriangle,
     Camera,
     Check,
+    ClipboardList,
     Database,
     FileText,
     Gift,
     Home,
+    Info,
     LayoutGrid,
     LogOut,
     Map as MapIcon,
     Menu,
+    QrCode,
     Search,
     SlidersHorizontal,
     Star,
@@ -32,63 +37,74 @@ type AdminShared = {
     paused: boolean;
     pauseReason: string | null;
     outlets: { id: number; code: string; name: string; status: string }[];
+    canManage: boolean;
+    /** Izin akun ini dari super admin (server tetap menolak dengan 403). */
+    access: { open: string[]; edit: string[]; export: boolean; wa: boolean };
+    /** Menu yang punya aksi (kolom "Ubah" di Akses akun). */
+    editableMenus: string[];
 };
 
 /**
  * Menu samping (desain admin): operasional di atas, DATA di bawahnya, lalu Pengaturan. `match` = kunci halaman lama
  * yang kini menjadi tab di dalam menu itu (mis. Kirim voucher di Pemenuhan).
  */
-const menu: { key: string; label: string; href: string; icon: LucideIcon; badge?: (b: Badges) => number; group?: string; match?: string[] }[] = [
-    { key: 'beranda', label: 'Beranda', href: '/admin', icon: Home },
-    { key: 'antrean-foto', label: 'Antrean foto', href: '/admin/antrean-foto', icon: Camera },
+const MENU: { key: string; label: string; href: string; icon: LucideIcon; badge?: (b: Badges) => number; group?: string; match?: string[] }[] = [
+    { key: 'beranda', label: 'Beranda', href: adminUrl(), icon: Home },
+    { key: 'antrean-foto', label: 'Antrean foto', href: adminUrl('/antrean-foto'), icon: Camera },
+    { key: 'semua-klaim', label: 'Semua klaim', href: adminUrl('/semua-klaim'), icon: ClipboardList },
     {
         key: 'pemenuhan',
         label: 'Pemenuhan',
-        href: '/admin/pemenuhan',
+        href: adminUrl('/pemenuhan'),
         icon: Gift,
         badge: (b) => b.fulfillment + b.dispatch,
         match: ['kirim-voucher'],
     },
-    { key: 'papan', label: 'Papan dan hadiah', href: '/admin/papan', icon: LayoutGrid },
-    { key: 'pembayaran', label: 'Mitra dan pembayaran', href: '/admin/pembayaran', icon: Wallet, match: ['md-mitra'] },
-    { key: 'pengguna', label: 'Peserta', href: '/admin/pengguna?tab=peserta', icon: Users, group: 'Data' },
-    { key: 'peringkat', label: 'Peringkat', href: '/admin/peringkat', icon: Trophy, group: 'Data' },
-    { key: 'mystery-gift', label: 'Mystery gift', href: '/admin/mystery-gift', icon: Star, group: 'Data' },
-    { key: 'md-warung', label: 'Warung', href: '/admin/master-data/warung', icon: Store, group: 'Data' },
-    { key: 'peta', label: 'Peta', href: '/admin/peta', icon: MapIcon, group: 'Data' },
+    { key: 'papan', label: 'Board dan kotak', href: adminUrl('/papan'), icon: LayoutGrid },
+    { key: 'pembayaran', label: 'Mitra dan pembayaran', href: adminUrl('/pembayaran'), icon: Wallet, match: ['md-mitra'] },
+    { key: 'pengguna', label: 'Peserta', href: adminUrl('/pengguna?tab=peserta'), icon: Users, group: 'Data' },
+    { key: 'peringkat', label: 'Peringkat', href: adminUrl('/peringkat'), icon: Trophy, group: 'Data' },
+    { key: 'mystery-gift', label: 'Mystery gift', href: adminUrl('/mystery-gift'), icon: Star, group: 'Data' },
+    { key: 'md-warung', label: 'Warung', href: adminUrl('/master-data/warung'), icon: Store, group: 'Data' },
+    { key: 'qr-bungkus', label: 'QR produk', href: adminUrl('/qr-bungkus'), icon: QrCode, group: 'Data' },
+    { key: 'peta', label: 'Peta', href: adminUrl('/peta'), icon: MapIcon, group: 'Data' },
     {
         key: 'md-area',
         label: 'Master data',
-        href: '/admin/master-data',
+        href: adminUrl('/master-data'),
         icon: Database,
         group: 'Data',
         match: ['md-hub', 'md-voucher', 'md-isi', 'md-generator'],
     },
-    { key: 'log', label: 'Log aktivitas', href: '/admin/log', icon: FileText, group: 'Data' },
-    { key: 'pengaturan', label: 'Pengaturan', href: '/admin/pengaturan', icon: SlidersHorizontal },
+    { key: 'log', label: 'Log aktivitas', href: adminUrl('/log'), icon: FileText, group: 'Data' },
+    { key: 'pengaturan', label: 'Pengaturan', href: adminUrl('/pengaturan'), icon: SlidersHorizontal },
 ];
 
 /** Halaman yang dulu menu sendiri kini tab di dalam menunya; tab tampil di bawah judul halaman. */
 const SECTION_TABS: Record<string, { key: string; label: string; href: string }[]> = {
     pemenuhan: [
-        { key: 'pemenuhan', label: 'Pemenuhan hadiah', href: '/admin/pemenuhan' },
-        { key: 'kirim-voucher', label: 'Kirim voucher', href: '/admin/kirim-voucher' },
+        { key: 'pemenuhan', label: 'Pemenuhan benefit', href: adminUrl('/pemenuhan') },
+        { key: 'kirim-voucher', label: 'Kirim voucher', href: adminUrl('/kirim-voucher') },
     ],
     pembayaran: [
-        { key: 'pembayaran', label: 'Rekap mingguan', href: '/admin/pembayaran' },
-        { key: 'md-mitra', label: 'Akun mitra', href: '/admin/master-data/mitra' },
+        { key: 'pembayaran', label: 'Rekap mingguan', href: adminUrl('/pembayaran') },
+        { key: 'md-mitra', label: 'Akun mitra', href: adminUrl('/master-data/mitra') },
     ],
     'md-area': [
-        { key: 'md-hub', label: 'Ringkasan', href: '/admin/master-data' },
-        { key: 'md-area', label: 'Area', href: '/admin/master-data/area' },
-        { key: 'md-voucher', label: 'Jenis voucher', href: '/admin/master-data/jenis-voucher' },
-        { key: 'md-isi', label: 'Isi papan', href: '/admin/master-data/isi-papan' },
-        { key: 'md-generator', label: 'Generator kode', href: '/admin/generator' },
+        { key: 'md-hub', label: 'Ringkasan', href: adminUrl('/master-data') },
+        { key: 'md-area', label: 'Area', href: adminUrl('/master-data/area') },
+        { key: 'md-voucher', label: 'Jenis voucher', href: adminUrl('/master-data/jenis-voucher') },
+        { key: 'md-isi', label: 'Isi board', href: adminUrl('/master-data/isi-papan') },
+        { key: 'md-generator', label: 'Generator kode', href: adminUrl('/generator') },
     ],
 };
 
+/** Kunci izin (AdminAccess::MENUS) untuk tab yang berbagi izin dengan menunya. */
+const PERMISSION_OF: Record<string, string> = { 'md-hub': 'md-area', 'kirim-voucher': 'pemenuhan', 'md-mitra': 'pembayaran' };
+const permissionOf = (key: string) => PERMISSION_OF[key] ?? key;
+
 /** Menu samping yang menyala untuk halaman ini. */
-const menuKeyOf = (active: string) => menu.find((m) => m.key === active || m.match?.includes(active))?.key ?? active;
+const menuKeyOf = (active: string) => MENU.find((m) => m.key === active || m.match?.includes(active))?.key ?? active;
 
 function initials(name: string): string {
     return name
@@ -103,6 +119,48 @@ function initials(name: string): string {
  * Kerangka panel admin dari desain: sidebar hitam dengan menu dan badge antrean, header judul + subjudul,
  * Tombol Darurat merah di pojok kanan atas semua halaman (PRD bagian 13).
  */
+/** Panduan halaman di bawah judul. Bisa disembunyikan; pilihan diingat per halaman di browser ini. */
+function PageGuideBox({ page }: { page: string }) {
+    const guide = PAGE_GUIDES[page];
+    const storageKey = `panduan-disembunyikan:${page}`;
+    const [hidden, setHidden] = useState(() => typeof window !== 'undefined' && window.localStorage.getItem(storageKey) === '1');
+    if (!guide) return null;
+    const toggle = () => {
+        window.localStorage.setItem(storageKey, hidden ? '0' : '1');
+        setHidden(!hidden);
+    };
+
+    if (hidden) {
+        return (
+            <button type="button" onClick={toggle} className="text-ink hover:text-ink mt-2 inline-flex items-center gap-1 text-[11px] font-bold">
+                <Info className="size-3.5" aria-hidden />
+                Tampilkan panduan halaman
+            </button>
+        );
+    }
+
+    return (
+        <section aria-label="Panduan halaman" className="border-ink/10 mt-3 max-w-4xl rounded-xl border bg-white/70 px-4 py-3 text-[12px]">
+            <div className="flex items-start justify-between gap-3">
+                <p className="flex items-start gap-2">
+                    <Info className="text-ink mt-0.5 size-4 shrink-0" aria-hidden />
+                    <span>
+                        <b>Panduan halaman.</b> {guide.purpose}
+                    </span>
+                </p>
+                <button type="button" onClick={toggle} className="text-ink hover:text-ink shrink-0 text-[11px] font-bold">
+                    Sembunyikan
+                </button>
+            </div>
+            <ol className="text-ink mt-1.5 ml-6 list-decimal space-y-0.5">
+                {guide.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                ))}
+            </ol>
+        </section>
+    );
+}
+
 export default function AdminLayout({
     active,
     title,
@@ -114,14 +172,28 @@ export default function AdminLayout({
     subtitle?: string;
     children: ReactNode;
 }) {
-    const { props } = usePage();
+    const page = usePage();
+    const { props } = page;
     const admin = props.admin as AdminShared | null;
     const user = (props.auth as { user?: { name: string } }).user;
     const flash = (props.flash as { status?: string } | undefined)?.status;
     const flashPin = (props.flash as { pin?: { name: string; pin: string; wa?: string | null } | null } | undefined)?.pin ?? null;
     const [emergencyOpen, setEmergencyOpen] = useState(false);
     const activeMenu = menuKeyOf(active);
-    const sectionTabs = SECTION_TABS[activeMenu];
+    const access = admin?.access;
+    // Beranda dan halaman di luar daftar izin selalu terbuka.
+    const allowed = (key: string) => !access || key === 'beranda' || access.open.includes(permissionOf(key));
+    // Menu yang bisa dibuka tapi "Ubah"-nya tidak dicentang: tombol aksi disembunyikan seperti mode lihat saja.
+    const viewOnly =
+        !!admin && (!admin.canManage || (admin.editableMenus.includes(permissionOf(active)) && !access!.edit.includes(permissionOf(active))));
+    const sectionTabs = SECTION_TABS[activeMenu]?.filter((tab) => allowed(tab.key));
+    // Menu yang ditutup disembunyikan; menu bertab tetap tampil bila salah satu tabnya terbuka, menuju tab itu.
+    const menu = MENU.flatMap((item) => {
+        const tabs = SECTION_TABS[item.key];
+        if (!tabs) return allowed(item.key) ? [item] : [];
+        const first = tabs.find((tab) => allowed(tab.key));
+        return first ? [{ ...item, href: allowed(tabs[0].key) ? item.href : first.href }] : [];
+    });
     const { containerRef, indicatorStyle } = useSlidingIndicator('admin-sidebar', activeMenu);
     const [query, setQuery] = useState('');
     const [toast, setToast] = useState<string | null>(null);
@@ -149,7 +221,7 @@ export default function AdminLayout({
     }, [props]);
 
     return (
-        <div className="bg-cream text-ink flex min-h-dvh flex-col">
+        <div className={cn('bg-cream text-ink flex min-h-dvh flex-col', viewOnly && 'read-only', admin && !access?.export && 'no-export')}>
             <Head title={`${title} · Admin`} />
             {/* Header atas selebar layar (desain): logo, cari, Darurat, akun. */}
             <header className="bg-cream border-ink/10 sticky top-0 z-40 flex h-16 shrink-0 items-center gap-3 border-b px-4 sm:px-6 lg:pl-0">
@@ -162,27 +234,27 @@ export default function AdminLayout({
                     <Menu className="size-4" />
                 </button>
                 {/* Di laptop, blok logo selebar dan sewarna sidebar sehingga menyatu dengan menu di bawahnya. */}
-                <Link href="/admin" className="lg:bg-night flex shrink-0 items-center gap-2 lg:-my-px lg:w-[220px] lg:self-stretch lg:px-5">
-                    <img src="/images/logo.webp" alt="Papan Pick(me)" className="h-9 w-auto sm:h-10" />
-                    <span className="text-ink/50 hidden text-[10px] font-extrabold tracking-[0.18em] sm:inline lg:text-white/50">ADMIN</span>
+                <Link href={adminUrl()} className="lg:bg-night flex shrink-0 items-center gap-2 lg:-my-px lg:w-[220px] lg:self-stretch lg:px-5">
+                    <img src="/images/logo-pickme.webp" alt="PICK(ME)" className="h-9 w-auto sm:h-10" />
+                    <span className="text-ink hidden text-[10px] font-extrabold tracking-[0.18em] sm:inline lg:text-white">ADMIN</span>
                 </Link>
                 <form
                     role="search"
                     onSubmit={(e) => {
                         e.preventDefault();
                         // Cari klaim (kode klaim), nomor atau nama peserta, dan kode voucher di Antrean foto.
-                        if (query.trim()) router.get('/admin/antrean-foto', { q: query.trim() });
+                        if (query.trim()) router.get(adminUrl('/antrean-foto'), { q: query.trim() });
                     }}
                     className="hidden min-w-0 flex-1 md:block"
                 >
                     <label className="border-ink/30 flex h-10 max-w-[420px] items-center gap-2 rounded-full border-2 bg-white px-4">
-                        <Search className="text-ink/50 size-4 shrink-0" />
+                        <Search className="text-ink size-4 shrink-0" />
                         <input
                             value={query}
                             onChange={(e) => setQuery(e.target.value)}
                             placeholder="Cari klaim, nomor, atau kode"
                             aria-label="Cari klaim, nomor, atau kode"
-                            className="placeholder:text-ink/40 min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+                            className="placeholder:text-ink/70 min-w-0 flex-1 bg-transparent text-[13px] outline-none"
                         />
                     </label>
                 </form>
@@ -192,8 +264,11 @@ export default function AdminLayout({
                             Program dijeda
                         </span>
                     )}
+                    {viewOnly && <span className="bg-cream-deep rounded-full px-3 py-1 text-[11px] font-bold">Mode lihat saja</span>}
                     <button
                         type="button"
+                        data-manage
+                        hidden={!access?.edit.includes('pengaturan')}
                         onClick={() => setEmergencyOpen(true)}
                         aria-label="Tombol Darurat"
                         className="flex h-9 items-center gap-2 rounded-full bg-[#d0271d] px-3 text-[12px] font-bold text-white shadow-sm hover:bg-[#b5211a] sm:px-4"
@@ -207,7 +282,7 @@ export default function AdminLayout({
                         </span>
                         <span className="hidden leading-tight sm:block">
                             <span className="block text-[12px] font-extrabold">{user?.name ?? 'Admin'}</span>
-                            <span className="text-ink/50 block text-[10px]">Admin</span>
+                            <span className="text-ink block text-[10px]">Admin</span>
                         </span>
                     </span>
                 </div>
@@ -236,7 +311,7 @@ export default function AdminLayout({
                             type="button"
                             onClick={() => setNavOpen(false)}
                             aria-label="Tutup menu"
-                            className="grid size-8 place-items-center rounded-full text-white/70 hover:bg-white/10"
+                            className="grid size-8 place-items-center rounded-full text-white hover:bg-white/10"
                         >
                             <X className="size-4" />
                         </button>
@@ -254,7 +329,7 @@ export default function AdminLayout({
                             return (
                                 <Fragment key={item.key}>
                                     {groupStart && (
-                                        <p className="px-3 pt-3 pb-1 text-[10px] font-bold tracking-widest text-white/40 uppercase">{item.group}</p>
+                                        <p className="px-3 pt-3 pb-1 text-[10px] font-bold tracking-widest text-white uppercase">{item.group}</p>
                                     )}
                                     {groupEnd && <div aria-hidden className="mx-3 my-2 border-t border-white/10" />}
                                     <Link
@@ -270,7 +345,7 @@ export default function AdminLayout({
                                         data-active={isActive}
                                         className={cn(
                                             'relative flex h-10 items-center gap-2.5 rounded-full px-3 text-[13px] font-semibold transition-colors',
-                                            isActive ? 'text-ink' : 'text-white/75 hover:bg-white/10 hover:text-white',
+                                            isActive ? 'text-ink' : 'text-white hover:bg-white/10 hover:text-white',
                                         )}
                                     >
                                         <Icon className="size-4 shrink-0" />
@@ -293,7 +368,7 @@ export default function AdminLayout({
                     <button
                         type="button"
                         onClick={() => router.post('/logout')}
-                        className="mt-1 flex h-10 items-center gap-2.5 rounded-full px-3 text-[13px] font-semibold text-white/75 hover:bg-white/10 hover:text-white"
+                        className="mt-1 flex h-10 items-center gap-2.5 rounded-full px-3 text-[13px] font-semibold text-white hover:bg-white/10 hover:text-white"
                     >
                         <LogOut className="size-4" />
                         Keluar
@@ -301,19 +376,20 @@ export default function AdminLayout({
                     {/* Kartu program (desain): jumlah warung dan hadiah. */}
                     <div className="mt-4 rounded-2xl bg-white/[0.06] p-4">
                         <p className="text-lime text-[10px] font-extrabold tracking-[0.16em]">PROGRAM</p>
-                        <p className="mt-1 text-[14px] font-extrabold">Lotre Warung</p>
-                        <p className="text-[11px] text-white/50">
-                            {admin?.outlets.length ?? 0} warung · {(admin?.outlets.length ?? 0) * 25} hadiah
+                        <p className="mt-1 text-[14px] font-extrabold">PICK(ME)</p>
+                        <p className="text-[11px] text-white">
+                            {admin?.outlets.length ?? 0} warung · {(admin?.outlets.length ?? 0) * 25} benefit
                         </p>
-                        <img src="/images/logo.webp" alt="" aria-hidden className="mt-2 h-7 w-auto opacity-90" />
-                        <p className="mt-2 text-[10px] leading-snug text-white/40">Masuk sebagai {user?.name ?? 'Admin'}. Semua aksi tercatat.</p>
+                        <img src="/images/logo-pickme.webp" alt="" aria-hidden className="mt-2 h-7 w-auto opacity-90" />
+                        <p className="mt-2 text-[10px] leading-snug text-white">Masuk sebagai {user?.name ?? 'Admin'}. Semua aksi tercatat.</p>
                     </div>
                 </aside>
 
                 <div className="flex min-w-0 flex-1 flex-col">
                     <div className="px-4 pt-5 pb-4 sm:px-6 lg:px-8 lg:pt-7">
                         <h1 className="text-[26px] leading-tight font-extrabold tracking-tight">{title}</h1>
-                        {subtitle && <p className="text-ink/50 mt-0.5 text-[12px]">{subtitle}</p>}
+                        {subtitle && <p className="text-ink mt-0.5 text-[12px]">{subtitle}</p>}
+                        <PageGuideBox key={page.component} page={page.component} />
                         {sectionTabs && (
                             <nav
                                 aria-label="Bagian"
@@ -326,7 +402,7 @@ export default function AdminLayout({
                                         aria-current={tab.key === active ? 'page' : undefined}
                                         className={cn(
                                             '-mb-px shrink-0 border-b-2 pb-2 text-[13px] font-bold whitespace-nowrap',
-                                            tab.key === active ? 'border-ink text-ink' : 'text-ink/50 hover:text-ink border-transparent',
+                                            tab.key === active ? 'border-ink text-ink' : 'text-ink hover:text-ink border-transparent',
                                         )}
                                     >
                                         {tab.label}
@@ -348,7 +424,7 @@ export default function AdminLayout({
                     <div className="flex flex-col items-center pt-2 text-center">
                         <h2 className="text-[17px] font-extrabold">PIN baru {pin.name}</h2>
                         <p className="bg-lime mt-3 w-full rounded-xl py-3 font-mono text-[32px] font-extrabold tracking-[0.4em]">{pin.pin}</p>
-                        <p className="text-ink/60 mt-3 text-[12px] leading-relaxed">
+                        <p className="text-ink mt-3 text-[12px] leading-relaxed">
                             PIN ini <b>hanya ditampilkan sekali</b> dan tidak bisa dilihat lagi. Kirim lewat WhatsApp (pesan berisi PIN sudah terisi)
                             atau salin, lalu tutup.
                         </p>
@@ -386,7 +462,7 @@ export default function AdminLayout({
                         <Check className="text-ink size-6" strokeWidth={3} />
                     </span>
                     <h2 className="mt-3 text-[17px] font-extrabold">Berhasil</h2>
-                    <p className="text-ink/60 mt-1 text-[12px] leading-relaxed break-words">{toast}</p>
+                    <p className="text-ink mt-1 text-[12px] leading-relaxed break-words">{toast}</p>
                     <Btn className="mt-4 w-full" onClick={() => setToast(null)} autoFocus>
                         OK
                     </Btn>
@@ -477,11 +553,11 @@ export function EmergencyDialog({
     const pausedOutlets = admin.outlets.filter((o) => o.status !== 'active');
 
     function submit() {
-        form.post('/admin/darurat/jeda', { preserveScroll: true, onSuccess: onClose });
+        form.post(adminUrl('/darurat/jeda'), { preserveScroll: true, onSuccess: onClose });
     }
 
     function resume(scope: 'program' | 'outlet', outletId?: number) {
-        router.post('/admin/darurat/lanjutkan', { scope, outlet_id: outletId ?? null }, { preserveScroll: true, onSuccess: onClose });
+        router.post(adminUrl('/darurat/lanjutkan'), { scope, outlet_id: outletId ?? null }, { preserveScroll: true, onSuccess: onClose });
     }
 
     const isProgram = form.data.scope === 'program';
@@ -489,7 +565,7 @@ export function EmergencyDialog({
     return (
         <Modal open={open} onClose={onClose} danger>
             <h2 className="pr-8 text-[17px] font-extrabold">{isProgram ? 'Jeda seluruh program?' : 'Jeda satu titik?'}</h2>
-            <p className="text-ink/60 mt-1 text-[12px] leading-relaxed">
+            <p className="text-ink mt-1 text-[12px] leading-relaxed">
                 {isProgram
                     ? 'Peserta akan melihat halaman dijeda. Klaim yang sedang berjalan tidak hilang. Penukaran voucher di mitra tetap berjalan.'
                     : 'Peserta tidak bisa klaim di titik ini sampai dilanjutkan. Titik lain tetap berjalan.'}
@@ -527,7 +603,7 @@ export function EmergencyDialog({
                     placeholder="Tulis alasan jeda"
                     className="mt-1"
                 />
-                <Hint>Minimal 5 huruf, mis. Kode hadiah W07 bocor di media sosial. Tercatat di log.</Hint>
+                <Hint>Minimal 5 huruf, mis. Kode unik W07 bocor di media sosial. Tercatat di log.</Hint>
                 {form.errors.reason && <p className="mt-1 text-[11px] font-semibold text-[#b42318]">{form.errors.reason}</p>}
             </label>
 
@@ -553,7 +629,7 @@ export function EmergencyDialog({
 
             {(admin.paused || pausedOutlets.length > 0) && (
                 <div className="border-ink/10 mt-5 border-t pt-4">
-                    <p className="text-ink/50 text-[11px] font-bold">Sedang dijeda</p>
+                    <p className="text-ink text-[11px] font-bold">Sedang dijeda</p>
                     <div className="mt-2 space-y-2">
                         {admin.paused && (
                             <div className="flex items-center justify-between gap-2 rounded-lg bg-[#fde0dc]/60 px-3 py-2 text-[12px]">
@@ -561,7 +637,7 @@ export function EmergencyDialog({
                                     <b>Seluruh program</b>
                                     {admin.pauseReason ? ` · ${admin.pauseReason}` : ''}
                                 </span>
-                                <Btn variant="black" onClick={() => resume('program')}>
+                                <Btn data-manage variant="black" onClick={() => resume('program')}>
                                     Lanjutkan
                                 </Btn>
                             </div>
@@ -571,7 +647,7 @@ export function EmergencyDialog({
                                 <span>
                                     Titik <b>{o.code}</b> · {o.name}
                                 </span>
-                                <Btn variant="black" onClick={() => resume('outlet', o.id)}>
+                                <Btn data-manage variant="black" onClick={() => resume('outlet', o.id)}>
                                     Lanjutkan
                                 </Btn>
                             </div>
@@ -607,18 +683,18 @@ export function PauseOutletDialog({
                 </span>
                 <h2 className="text-[17px] font-extrabold">Jeda warung {outlet.code}?</h2>
             </div>
-            <p className="text-ink/60 mt-2 text-[12px] leading-relaxed">
+            <p className="text-ink mt-2 text-[12px] leading-relaxed">
                 Peserta yang scan QR {outlet.name} melihat halaman istirahat dan diarahkan ke warung lain. Warung lain tetap berjalan.
             </p>
             <dl className="bg-cream mt-3 divide-y divide-[#ece6cc] rounded-xl px-4 py-1 text-[12px]">
                 <div className="flex justify-between py-2">
-                    <dt className="text-ink/60">Hadiah terpakai</dt>
+                    <dt className="text-ink">Kotak terpakai</dt>
                     <dd className="font-extrabold">
                         {used} dari {total}
                     </dd>
                 </div>
                 <div className="flex justify-between py-2">
-                    <dt className="text-ink/60">Sisa hadiah tetap tersimpan</dt>
+                    <dt className="text-ink">Sisa kotak tetap tersimpan</dt>
                     <dd className="font-extrabold">{total - used}</dd>
                 </div>
             </dl>
@@ -630,12 +706,12 @@ export function PauseOutletDialog({
                 <TextArea
                     value={form.data.reason}
                     onChange={(e) => form.setData('reason', e.target.value)}
-                    placeholder="Mis. papan rusak terkena hujan"
+                    placeholder="Mis. board rusak terkena hujan"
                     className="mt-1"
                 />
                 {form.errors.reason && <p className="mt-1 text-[11px] font-semibold text-[#b42318]">{form.errors.reason}</p>}
             </label>
-            <p className="text-ink/45 mt-2 text-[11px]">Tercatat di log aktivitas.</p>
+            <p className="text-ink mt-2 text-[11px]">Tercatat di log aktivitas.</p>
             <div className="mt-4 grid grid-cols-2 gap-2">
                 <Btn variant="outline" className="h-10 justify-center rounded-full border-2" onClick={onClose}>
                     Batal
@@ -644,7 +720,7 @@ export function PauseOutletDialog({
                     variant="red"
                     className="h-10 justify-center rounded-full"
                     disabled={form.data.reason.trim().length < 5 || form.processing}
-                    onClick={() => form.post('/admin/darurat/jeda', { preserveScroll: true, onSuccess: onClose })}
+                    onClick={() => form.post(adminUrl('/darurat/jeda'), { preserveScroll: true, onSuccess: onClose })}
                 >
                     Jeda warung
                 </Btn>

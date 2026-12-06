@@ -21,8 +21,8 @@ class PhotoUploadRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'photo.required' => 'Ambil foto bungkus dulu.',
-            'photo.image' => 'Ambil foto bungkus dulu.',
+            'photo.required' => 'Ambil foto produk dulu.',
+            'photo.image' => 'Ambil foto produk dulu.',
             'photo.max' => 'Ukuran foto terlalu besar. Maksimal 5 MB.',
         ];
     }

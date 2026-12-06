@@ -1,5 +1,6 @@
 import { NoticeSheet, PinInput, PrimaryButton } from '@/features/participant/components/ui';
 import { PartnerPage } from '@/features/partner/partner-page';
+import { mitraUrl } from '@/lib/paths';
 import { useForm } from '@inertiajs/react';
 import { FormEvent, useEffect, useState } from 'react';
 
@@ -16,12 +17,12 @@ export default function MasukMitra({ adminWhatsapp }: { adminWhatsapp?: string |
 
     function submit(e: FormEvent) {
         e.preventDefault();
-        form.post('/mitra/masuk', { onError: () => form.reset('pin') });
+        form.post(mitraUrl('/masuk'), { onError: () => form.reset('pin') });
     }
 
     return (
         <PartnerPage title="Masuk mitra">
-            <form onSubmit={submit}>
+            <form onSubmit={submit} autoComplete="off">
                 <label className="block">
                     <span className="mb-2 block text-[13px] font-extrabold">PIN mitra</span>
                     <PinInput

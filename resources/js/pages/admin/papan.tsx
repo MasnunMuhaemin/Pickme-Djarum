@@ -1,5 +1,6 @@
 import { Btn, BtnLink } from '@/features/admin/ui';
 import AdminLayout, { PauseOutletDialog } from '@/layouts/admin-layout';
+import { adminUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { router } from '@inertiajs/react';
 import { useState } from 'react';
@@ -32,7 +33,7 @@ function StatusChip({ active }: { active: boolean }) {
 
 /**
  * A4 Papan dan slot (desain): tabel semua warung dengan slot terpakai, stok per jenis hadiah di semua papan, dan
- * ringkasan warung terpilih. Grid 25 slot per warung ada di "Lihat papan dan QR".
+ * ringkasan warung terpilih. Grid 25 slot per warung ada di "Lihat board dan QR".
  */
 export default function Papan({
     outlets,
@@ -46,20 +47,20 @@ export default function Papan({
     selected: Selected | null;
 }) {
     const [pauseOpen, setPauseOpen] = useState(false);
-    const pick = (code: string) => router.get('/admin/papan', { titik: code }, { preserveScroll: true, preserveState: true, replace: true });
+    const pick = (code: string) => router.get(adminUrl('/papan'), { titik: code }, { preserveScroll: true, preserveState: true, replace: true });
 
     return (
-        <AdminLayout active="papan" title="Papan dan hadiah" subtitle={`${outlets.length} papan × 25 hadiah = ${totals.slots} hadiah`}>
+        <AdminLayout active="papan" title="Board dan kotak" subtitle={`${outlets.length} board × 25 kotak = ${totals.slots} kotak`}>
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
                 <section className="rounded-2xl bg-white p-4">
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[620px] text-[12px]">
                             <thead>
-                                <tr className="text-ink/50 text-left text-[11px]">
+                                <tr className="text-ink text-left text-[11px]">
                                     <th className="py-2 pl-3 font-semibold">Titik</th>
                                     <th className="py-2 font-semibold">Nama warung</th>
                                     <th className="py-2 font-semibold">Area</th>
-                                    <th className="py-2 font-semibold">Hadiah terpakai</th>
+                                    <th className="py-2 font-semibold">Kotak terpakai</th>
                                     <th className="py-2 pr-3 font-semibold">Status</th>
                                 </tr>
                             </thead>
@@ -75,7 +76,7 @@ export default function Papan({
                                         >
                                             <td className="rounded-l-xl py-2 pl-3 font-extrabold">{o.code}</td>
                                             <td className="py-2 font-bold">{o.name}</td>
-                                            <td className="text-ink/60 py-2">{o.area ?? '-'}</td>
+                                            <td className="text-ink py-2">{o.area ?? '-'}</td>
                                             <td className="py-2">
                                                 <span className="flex items-center gap-3">
                                                     <span className="bg-cream-deep h-2 w-28 overflow-hidden rounded-full">
@@ -100,7 +101,7 @@ export default function Papan({
                 <div className="space-y-4">
                     <section className="rounded-2xl bg-white p-4">
                         <h2 className="text-[15px] font-extrabold">Stok per jenis</h2>
-                        <p className="text-ink/50 text-[11px]">
+                        <p className="text-ink text-[11px]">
                             {totals.used} terpakai · {totals.slots - totals.used} sisa dari {totals.slots}
                         </p>
                         <div className="mt-3 space-y-4">
@@ -118,12 +119,12 @@ export default function Papan({
                                             style={{ width: `${s.total ? (s.used / s.total) * 100 : 0}%` }}
                                         />
                                     </div>
-                                    <p className="text-ink/60 mt-1.5 text-[11px]">Sisa {s.left}</p>
-                                    <p className="text-ink/45 text-[10px]">{s.detail}</p>
+                                    <p className="text-ink mt-1.5 text-[11px]">Sisa {s.left}</p>
+                                    <p className="text-ink text-[10px]">{s.detail}</p>
                                 </div>
                             ))}
                         </div>
-                        <p className="text-ink/45 border-ink/5 mt-4 border-t pt-3 text-[11px]">
+                        <p className="text-ink border-ink/5 mt-4 border-t pt-3 text-[11px]">
                             {stock.map((s) => s.total).join(' + ')} = {totals.slots}
                         </p>
                     </section>
@@ -138,28 +139,29 @@ export default function Papan({
                             </div>
                             <dl className="divide-ink/5 mt-2 divide-y text-[12px]">
                                 <div className="flex justify-between py-2">
-                                    <dt className="text-ink/55">Hadiah terpakai</dt>
+                                    <dt className="text-ink">Kotak terpakai</dt>
                                     <dd className="font-extrabold">
                                         {selected.used} dari {selected.total}
                                     </dd>
                                 </div>
                                 <div className="flex justify-between py-2">
-                                    <dt className="text-ink/55">Voucher / merch / LE</dt>
+                                    <dt className="text-ink">Voucher / merch / LE</dt>
                                     <dd className="font-extrabold">
                                         {selected.used_voucher} / {selected.used_merch} / {selected.used_limited}
                                     </dd>
                                 </div>
                                 <div className="flex justify-between py-2">
-                                    <dt className="text-ink/55">Klaim hari ini</dt>
+                                    <dt className="text-ink">Klaim hari ini</dt>
                                     <dd className="font-extrabold">{selected.claims_today}</dd>
                                 </div>
                             </dl>
                             <div className="mt-3 space-y-2">
-                                <BtnLink href={`/admin/papan/${selected.code}`} variant="yellow" className="w-full justify-center rounded-full">
-                                    Lihat papan dan QR
+                                <BtnLink href={adminUrl(`/papan/${selected.code}`)} variant="yellow" className="w-full justify-center rounded-full">
+                                    Lihat board dan QR
                                 </BtnLink>
                                 {selected.active && (
                                     <Btn
+                                        data-manage
                                         variant="outline"
                                         onClick={() => setPauseOpen(true)}
                                         className="w-full justify-center rounded-full border-2 border-[#d0271d] text-[#b42318]"
@@ -168,7 +170,7 @@ export default function Papan({
                                     </Btn>
                                 )}
                             </div>
-                            <p className="text-ink/45 mt-2 text-[10px] leading-relaxed">
+                            <p className="text-ink mt-2 text-[10px] leading-relaxed">
                                 Peserta di titik ini melihat halaman istirahat sampai dilanjutkan.
                             </p>
                         </section>

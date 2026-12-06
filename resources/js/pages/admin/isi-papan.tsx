@@ -1,5 +1,6 @@
 import { Btn, FieldError, TextInput, rupiah } from '@/features/admin/ui';
 import AdminLayout from '@/layouts/admin-layout';
+import { adminUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Link, useForm } from '@inertiajs/react';
 import { AlertTriangle, ArrowRight, Check } from 'lucide-react';
@@ -31,11 +32,11 @@ export default function IsiPapan({
     const diff = total - stock.slots;
 
     return (
-        <AdminLayout active="md-isi" title="Ubah isi papan" subtitle="Jumlah hadiah yang dibagi generator ke semua papan">
+        <AdminLayout active="md-isi" title="Ubah isi papan" subtitle="Jumlah isi kotak yang dibagi generator ke semua board">
             {locked && (
                 <p className="mb-4 flex items-center gap-2 rounded-xl bg-[#fff1d6] px-4 py-3 text-[12px] text-[#7a5410]">
-                    <AlertTriangle className="size-4 shrink-0" /> Generator sudah dijalankan. Papan yang sudah berisi tidak berubah; jumlah baru hanya
-                    dipakai untuk papan warung baru.
+                    <AlertTriangle className="size-4 shrink-0" /> Generator sudah dijalankan. Board yang sudah berisi tidak berubah; jumlah baru hanya
+                    dipakai untuk board warung baru.
                 </p>
             )}
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -44,10 +45,10 @@ export default function IsiPapan({
                     <div className="overflow-x-auto">
                         <table className="mt-3 w-full min-w-[560px] text-[12px]">
                             <thead>
-                                <tr className="text-ink/50 text-left text-[11px]">
+                                <tr className="text-ink text-left text-[11px]">
                                     <th className="py-2 font-semibold">Jenis voucher</th>
                                     <th className="py-2 font-semibold">Pemenuhan</th>
-                                    <th className="py-2 font-semibold">Sudah di papan</th>
+                                    <th className="py-2 font-semibold">Sudah di board</th>
                                     <th className="py-2 text-right font-semibold">Jumlah</th>
                                 </tr>
                             </thead>
@@ -56,11 +57,11 @@ export default function IsiPapan({
                                     <tr key={t.id}>
                                         <td className="py-2">
                                             <span className="block font-extrabold">{t.name}</span>
-                                            <span className="text-ink/50 text-[10px]">
+                                            <span className="text-ink text-[10px]">
                                                 {t.partner ?? '-'} · {rupiah(t.value)}
                                             </span>
                                         </td>
-                                        <td className="text-ink/60 py-2">{FULFILLMENT[t.fulfillment] ?? t.fulfillment}</td>
+                                        <td className="text-ink py-2">{FULFILLMENT[t.fulfillment] ?? t.fulfillment}</td>
                                         <td className="py-2 tabular-nums">{t.placed}</td>
                                         <td className="py-2 text-right">
                                             <TextInput
@@ -77,20 +78,20 @@ export default function IsiPapan({
                             </tbody>
                         </table>
                     </div>
-                    <p className="text-ink/45 mt-2 text-[10px]">
+                    <p className="text-ink mt-2 text-[10px]">
                         Jenis voucher baru ditambah di{' '}
-                        <Link href="/admin/master-data/jenis-voucher" className="underline">
+                        <Link href={adminUrl('/master-data/jenis-voucher')} className="underline">
                             Jenis voucher
                         </Link>
                         .
                     </p>
 
-                    <h2 className="mt-6 text-[14px] font-extrabold">Barang di papan</h2>
+                    <h2 className="mt-6 text-[14px] font-extrabold">Barang di board</h2>
                     <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                         {(
                             [
-                                ['merch', 'Merchandise', placed.merch, 'Peserta isi alamat, admin kirim.'],
-                                ['limited', 'Limited edition', placed.limited, 'Diambil langsung dari plastik hadiah.'],
+                                ['merch', 'Merchandise', placed.merch, 'Diambil peserta di warung.'],
+                                ['limited', 'Limited edition', placed.limited, 'Diambil langsung dari plastik di board.'],
                             ] as const
                         ).map(([key, label, done, hint]) => (
                             <label key={key} className="bg-cream block rounded-xl p-3 text-[12px] font-extrabold">
@@ -102,8 +103,8 @@ export default function IsiPapan({
                                     onChange={(e) => form.setData(key, e.target.value)}
                                     className="mt-1"
                                 />
-                                <span className="text-ink/50 mt-1 block text-[10px] font-normal">
-                                    {hint} Sudah di papan: {done}.
+                                <span className="text-ink mt-1 block text-[10px] font-normal">
+                                    {hint} Sudah di board: {done}.
                                 </span>
                                 <FieldError message={form.errors[key]} />
                             </label>
@@ -122,16 +123,16 @@ export default function IsiPapan({
                             ] as const
                         ).map(([k, v]) => (
                             <div key={k} className="flex justify-between">
-                                <dt className="text-white/60">{k}</dt>
+                                <dt className="text-white">{k}</dt>
                                 <dd className="font-extrabold tabular-nums">{v}</dd>
                             </div>
                         ))}
                         <div className="flex justify-between border-t border-white/10 pt-2">
-                            <dt className="text-white/60">Total</dt>
+                            <dt className="text-white">Total</dt>
                             <dd className="text-lime text-[18px] font-extrabold tabular-nums">{total}</dd>
                         </div>
                         <div className="flex justify-between">
-                            <dt className="text-white/60">Hadiah papan</dt>
+                            <dt className="text-white">Isi board</dt>
                             <dd className="font-extrabold tabular-nums">
                                 {stock.boards} × 25 = {stock.slots}
                             </dd>
@@ -145,21 +146,22 @@ export default function IsiPapan({
                     >
                         {diff === 0 ? <Check className="size-4" strokeWidth={3} /> : <AlertTriangle className="size-4" />}
                         {diff === 0
-                            ? 'Pas dengan jumlah hadiah.'
+                            ? 'Pas dengan jumlah kotak.'
                             : diff > 0
-                              ? `Lebih ${diff} dari jumlah hadiah.`
-                              : `Kurang ${-diff}; sisa hadiah diisi voucher acak.`}
+                              ? `Lebih ${diff} dari jumlah kotak.`
+                              : `Kurang ${-diff}; sisa kotak diisi voucher acak.`}
                     </p>
                     <Btn
+                        data-manage
                         variant="yellow"
                         className="mt-4 h-10 w-full justify-center rounded-full"
                         disabled={form.processing}
-                        onClick={() => form.post('/admin/master-data/isi-papan', { preserveScroll: true })}
+                        onClick={() => form.post(adminUrl('/master-data/isi-papan'), { preserveScroll: true })}
                     >
-                        Simpan isi papan
+                        Simpan isi board
                     </Btn>
                     <Link
-                        href="/admin/generator"
+                        href={adminUrl('/generator')}
                         className="mt-2 flex h-10 items-center justify-center gap-1.5 rounded-full border-2 border-white/30 text-[12px] font-extrabold"
                     >
                         Generator kode <ArrowRight className="size-4" />

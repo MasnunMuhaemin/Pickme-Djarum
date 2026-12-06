@@ -1,5 +1,6 @@
 import { PrimaryButton } from '@/features/participant/components/ui';
 import { DoneBadge, PartnerPage } from '@/features/partner/partner-page';
+import { mitraUrl } from '@/lib/paths';
 import type { VoucherCard } from '@/pages/partner/kode';
 
 /** Voucher sudah ditukar (final). Lanjut foto produk yang diberikan sebagai bukti. */
@@ -9,7 +10,7 @@ export default function Ditukar({ voucher }: { voucher: VoucherCard }) {
             title="Ditukar"
             hideNav
             footer={
-                <PrimaryButton href={`/mitra/kode/${voucher.code}/foto`} className="h-12 text-[15px] font-extrabold">
+                <PrimaryButton href={mitraUrl(`/kode/${voucher.code}/foto`)} className="h-12 text-[15px] font-extrabold">
                     Foto bukti
                 </PrimaryButton>
             }

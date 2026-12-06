@@ -1,5 +1,6 @@
 import { Btn, Chip, Phone, SearchInput, SelectInput, useConfirm, useServerSearch } from '@/features/admin/ui';
 import AdminLayout from '@/layouts/admin-layout';
+import { adminUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Link, router } from '@inertiajs/react';
 import { ImageOff, Inbox, Trash2 } from 'lucide-react';
@@ -14,6 +15,7 @@ type PhotoItem = {
     date: string;
     photo_url: string | null;
     participant: string;
+    participant_id: number;
     whatsapp: string | null;
     history: string;
     flags: string[];
@@ -50,7 +52,7 @@ export default function AntreanFoto({
         if (code) q.set('warung', code);
         if (text) q.set('q', text);
         if (page > 1) q.set('page', String(page));
-        return `/admin/antrean-foto${q.size ? `?${q}` : ''}`;
+        return adminUrl(`/antrean-foto${q.size ? `?${q}` : ''}`);
     };
     const [q, setQ] = useServerSearch(search, (value) =>
         router.get(query(1, outlet, value), {}, { preserveState: true, preserveScroll: true, replace: true }),
@@ -59,10 +61,10 @@ export default function AntreanFoto({
     function askDelete(p: PhotoItem) {
         confirm({
             title: `Hapus foto klaim ${p.claim_code}?`,
-            message: 'File foto dihapus permanen dan tidak bisa dikembalikan. Klaim dan hadiah peserta tetap ada. Penghapusan tercatat di log.',
+            message: 'File foto dihapus permanen dan tidak bisa dikembalikan. Klaim dan benefit peserta tetap ada. Penghapusan tercatat di log.',
             confirmLabel: 'Hapus foto',
             danger: true,
-            onConfirm: () => router.delete(`/admin/antrean-foto/${p.id}/foto`, { preserveScroll: true }),
+            onConfirm: () => router.delete(adminUrl(`/antrean-foto/${p.id}/foto`), { preserveScroll: true }),
         });
     }
 
@@ -70,7 +72,7 @@ export default function AntreanFoto({
         <AdminLayout
             active="antrean-foto"
             title="Antrean foto"
-            subtitle="Klaim otomatis berhasil tanpa persetujuan admin. Foto bungkus tiap klaim, terbaru di atas."
+            subtitle="Klaim otomatis berhasil tanpa persetujuan admin. Foto produk tiap klaim, terbaru di atas."
         >
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <span />
@@ -106,8 +108,8 @@ export default function AntreanFoto({
                                     </span>
                                     <span className="min-w-0 flex-1">
                                         <span className="block truncate text-[13px] font-extrabold">{p.participant}</span>
-                                        <span className="text-ink/55 block truncate text-[11px]">
-                                            {p.outlet} · {p.claim_code} · {p.reward ?? 'Hadiah'}
+                                        <span className="text-ink block truncate text-[11px]">
+                                            {p.outlet} · {p.claim_code} · {p.reward ?? 'Benefit'}
                                         </span>
                                     </span>
                                     <span className="flex shrink-0 flex-col items-end gap-1">
@@ -119,7 +121,7 @@ export default function AntreanFoto({
                                         >
                                             {p.status === 'rejected' ? 'Ditolak' : 'Berhasil'}
                                         </span>
-                                        <span className="text-ink/40 text-[10px]">
+                                        <span className="text-ink text-[10px]">
                                             {p.date} · {p.time.slice(0, 5)}
                                         </span>
                                     </span>
@@ -128,7 +130,7 @@ export default function AntreanFoto({
                         ))}
                     </ul>
                     {photos.length === 0 && (
-                        <p className="text-ink/45 flex flex-col items-center gap-2 py-12 text-[12px]">
+                        <p className="text-ink flex flex-col items-center gap-2 py-12 text-[12px]">
                             <Inbox className="size-6" />
                             {search ? `Tidak ada foto yang cocok dengan "${search}".` : `Belum ada foto klaim${outlet ? ` di ${outlet}` : ''}.`}
                         </p>
@@ -140,7 +142,7 @@ export default function AntreanFoto({
                                     Sebelumnya
                                 </Link>
                             )}
-                            <span className="text-ink/50">
+                            <span className="text-ink">
                                 Halaman {pagination.current} dari {pagination.last}
                             </span>
                             {pagination.current < pagination.last && (
@@ -163,7 +165,11 @@ export default function AntreanFoto({
                                 )}
                             </div>
                             <div className="mt-3 flex items-center justify-between gap-2">
-                                <h2 className="font-mono text-[16px] font-extrabold">{open.claim_code}</h2>
+                                <h2 className="font-mono text-[16px] font-extrabold">
+                                    <Link href={adminUrl(`/semua-klaim/${open.id}`)} className="hover:underline">
+                                        {open.claim_code}
+                                    </Link>
+                                </h2>
                                 <span
                                     className={cn(
                                         'rounded-full px-2.5 py-0.5 text-[10px] font-extrabold',
@@ -176,11 +182,16 @@ export default function AntreanFoto({
                             <dl className="divide-ink/5 mt-2 divide-y text-[12px]">
                                 {(
                                     [
-                                        ['Peserta', open.participant],
+                                        [
+                                            'Peserta',
+                                            <Link key="p" href={adminUrl(`/pengguna/peserta/${open.participant_id}`)} className="hover:underline">
+                                                {open.participant}
+                                            </Link>,
+                                        ],
                                         ['WhatsApp', <Phone key="wa" value={open.whatsapp} />],
-                                        ['Warung · hadiah', `${open.outlet} · ${open.slot ?? '-'}`],
+                                        ['Warung · benefit', `${open.outlet} · ${open.slot ?? '-'}`],
                                         ['Waktu', `${open.date} · ${open.time}`],
-                                        ['Hadiah', open.reward ?? '-'],
+                                        ['Benefit', open.reward ?? '-'],
                                         [
                                             'Kode voucher',
                                             open.voucher_code ? (
@@ -208,14 +219,14 @@ export default function AntreanFoto({
                                     ] as const
                                 ).map(([label, value]) => (
                                     <div key={label} className="flex justify-between gap-3 py-2">
-                                        <dt className="text-ink/50 shrink-0">{label}</dt>
+                                        <dt className="text-ink shrink-0">{label}</dt>
                                         <dd className="text-right font-bold">{value}</dd>
                                     </div>
                                 ))}
                             </dl>
                             {open.flags.length > 0 && (
                                 <div className="mt-2">
-                                    <p className="text-ink/50 text-[11px]">Catatan sistem</p>
+                                    <p className="text-ink text-[11px]">Catatan sistem</p>
                                     <div className="mt-1 flex flex-wrap gap-1">
                                         {open.flags.map((f) => (
                                             <Chip key={f}>{f}</Chip>
@@ -224,13 +235,18 @@ export default function AntreanFoto({
                                 </div>
                             )}
                             <div className="mt-4">
-                                <Btn variant="outline" className="h-10 w-full justify-center rounded-full border-2" onClick={() => askDelete(open)}>
+                                <Btn
+                                    data-manage
+                                    variant="outline"
+                                    className="h-10 w-full justify-center rounded-full border-2"
+                                    onClick={() => askDelete(open)}
+                                >
                                     <Trash2 className="size-3.5" /> Hapus foto
                                 </Btn>
                             </div>
                         </>
                     ) : (
-                        <p className="text-ink/45 py-12 text-center text-[12px]">Pilih klaim di kiri untuk melihat fotonya.</p>
+                        <p className="text-ink py-12 text-center text-[12px]">Pilih klaim di kiri untuk melihat fotonya.</p>
                     )}
                 </aside>
             </div>

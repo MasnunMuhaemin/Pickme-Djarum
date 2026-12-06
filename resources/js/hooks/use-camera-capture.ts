@@ -1,5 +1,5 @@
 import imageCompression from 'browser-image-compression';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * Kamera belakang langsung (tanpa galeri) untuk foto bungkus peserta dan foto bukti mitra.
@@ -83,5 +83,14 @@ export function useCameraCapture(fileName: string) {
         );
     }
 
-    return { video, cameraOn, cameraError, setCameraError, capture };
+    // Elemen video bisa dilepas lalu dipasang lagi (mis. pratinjau foto lalu Foto ulang): sambungkan ulang ke kamera yang sama.
+    const videoRef = useCallback((el: HTMLVideoElement | null) => {
+        video.current = el;
+        if (el && stream.current && el.srcObject !== stream.current) {
+            el.srcObject = stream.current;
+            el.play().catch(() => {});
+        }
+    }, []);
+
+    return { video, videoRef, cameraOn, cameraError, setCameraError, capture };
 }

@@ -1,4 +1,5 @@
 import { Eyebrow, PartnerPage, payoutBadge } from '@/features/partner/partner-page';
+import { mitraUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Link } from '@inertiajs/react';
 import { ChevronRight } from 'lucide-react';
@@ -33,7 +34,7 @@ export default function Rekap({ current, previous }: { current: Week; previous: 
 
     return (
         <PartnerPage title="Rekap mingguan" nav="rekap">
-            <Link href={`/mitra/rekap/${current.key}`} className="bg-ink text-cream block rounded-3xl p-5">
+            <Link href={mitraUrl(`/rekap/${current.key}`)} className="bg-ink text-cream block rounded-3xl p-5">
                 <div className="flex items-center justify-between gap-2">
                     <Eyebrow className="text-lime">Senin sampai Minggu</Eyebrow>
                     <PayoutBadge status={current.status} />
@@ -72,7 +73,7 @@ export default function Rekap({ current, previous }: { current: Week; previous: 
             )}
             <div className="mt-2 divide-y divide-[#efe7c8] rounded-3xl bg-white px-4">
                 {shown.map((week) => (
-                    <Link key={week.key} href={`/mitra/rekap/${week.key}`} className="flex items-center justify-between gap-3 py-3.5">
+                    <Link key={week.key} href={mitraUrl(`/rekap/${week.key}`)} className="flex items-center justify-between gap-3 py-3.5">
                         <div className="min-w-0">
                             <p className="text-[15px] font-extrabold">{week.label}</p>
                             <p className="text-ink-soft text-[12px]">

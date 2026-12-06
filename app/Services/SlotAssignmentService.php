@@ -6,6 +6,7 @@ use App\Models\Claim;
 use App\Models\Outlet;
 use App\Models\Participant;
 use App\Support\ActivityLogger;
+use App\Support\OpenPrizes;
 use Illuminate\Support\Facades\DB;
 
 class SlotAssignmentService
@@ -22,22 +23,32 @@ class SlotAssignmentService
     public function assignToClaim(Claim $claim): array
     {
         if ($claim->slot_id) {
-            return ['claim' => $claim->load('slot')];
+            $claim->load('slot');
+            // Saran lama untuk hadiah yang sekarang ditutup admin dilepas, lalu dipilihkan ulang.
+            if ($claim->status !== 'draft' || ! $claim->slot || $claim->slot->status === 'used' || OpenPrizes::allows($claim->slot)) {
+                return ['claim' => $claim];
+            }
+            $claim->update(['slot_id' => null, 'code' => null]);
         }
 
         $outlet = $claim->outlet;
         if (! $outlet->isActive()) {
-            return ['error' => 'Papan sedang dijeda. Coba lagi nanti.'];
+            return ['error' => 'Warung ini sedang dijeda. Coba lagi nanti.'];
         }
 
         return DB::transaction(function () use ($claim, $outlet) {
             // Saran slot tanpa penahanan: utamakan slot kosong yang belum disarankan ke peserta lain.
             $suggested = Claim::where('status', 'draft')->whereNotNull('slot_id')->pluck('slot_id');
-            $slots = $outlet->board->slots()->where('status', '!=', 'used')->lockForUpdate();
+            // Hanya hadiah yang sedang dibuka admin (Pengaturan > Hadiah yang bisa didapat), di semua warung.
+            $slots = OpenPrizes::scope($outlet->board->slots()->where('status', '!=', 'used'))->lockForUpdate();
             $slot = (clone $slots)->whereNotIn('id', $suggested)->inRandomOrder()->first() ?? $slots->inRandomOrder()->first();
 
             if (! $slot) {
-                return ['error' => 'Papan penuh. Semua hadiah sudah diambil.'];
+                $boardHasLeft = $outlet->board->slots()->where('status', '!=', 'used')->exists();
+
+                return ['error' => $boardHasLeft
+                    ? 'Benefit yang sedang dibuka sudah habis di warung ini. Coba lagi nanti.'
+                    : 'Semua kartu di warung ini sudah diambil.'];
             }
 
             // slot_id unik per klaim: saran lama di klaim draf lain dilepas.

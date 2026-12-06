@@ -1,7 +1,22 @@
-import { Btn, BtnLink, DateInput, FieldError, Hint, Modal, Phone, PillTabs, Req, SearchInput, TextInput, matches } from '@/features/admin/ui';
+import {
+    Btn,
+    BtnLink,
+    DateInput,
+    ExportButton,
+    FieldError,
+    Hint,
+    Modal,
+    Phone,
+    PillTabs,
+    Req,
+    SearchInput,
+    TextInput,
+    matches,
+} from '@/features/admin/ui';
 import AdminLayout from '@/layouts/admin-layout';
+import { adminUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
-import { router, useForm } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
 import { Copy, Inbox } from 'lucide-react';
 import { useState } from 'react';
 
@@ -20,6 +35,8 @@ type Row = {
     done: boolean;
     at: string | null;
     claim: string | null;
+    claim_id?: number | null;
+    participant_id?: number | null;
     outlet: string | null;
     destination?: string | null;
     failed?: number;
@@ -31,7 +48,10 @@ type Row = {
     shipped_at?: string | null;
     completed_at?: string | null;
     wa: string | null;
+    /** Hanya di Riwayat: admin terakhir yang memproses item ini. */
+    processed?: { by: string; at: string | null; action: string; reference: string | null } | null;
 };
+type View = 'antrean' | 'riwayat';
 
 const TABS: { key: Tab; label: string; hint: string }[] = [
     { key: 'topup', label: 'Top up', hint: 'Pulsa/kuota diisi admin ke nomor peserta' },
@@ -44,7 +64,7 @@ const TABS: { key: Tab; label: string; hint: string }[] = [
 function Field({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
     return (
         <div className="flex justify-between gap-4 py-2 text-[12px]">
-            <dt className="text-ink/55 shrink-0">{label}</dt>
+            <dt className="text-ink shrink-0">{label}</dt>
             <dd className={cn('text-right font-bold break-words', mono && 'font-mono')}>{children}</dd>
         </div>
     );
@@ -88,7 +108,7 @@ function Actions({ row }: { row: Row }) {
                     <Btn
                         variant="yellow"
                         className="h-10 justify-center rounded-full"
-                        onClick={() => post(`/admin/pemenuhan/topup/${row.id}/selesai`)}
+                        onClick={() => post(adminUrl(`/pemenuhan/topup/${row.id}/selesai`))}
                     >
                         Sudah di-top up
                     </Btn>
@@ -110,7 +130,7 @@ function Actions({ row }: { row: Row }) {
                             variant="yellow"
                             className="h-10 justify-center rounded-full"
                             disabled={!reference.trim()}
-                            onClick={() => post(`/admin/pemenuhan/token/${row.id}/berhasil`, { reference })}
+                            onClick={() => post(adminUrl(`/pemenuhan/token/${row.id}/berhasil`), { reference })}
                         >
                             Berhasil
                         </Btn>
@@ -118,7 +138,7 @@ function Actions({ row }: { row: Row }) {
                 </>
             )}
             {row.kind === 'token' && !ready && (
-                <p className="text-ink/55 text-[12px]">Menunggu peserta mengisi nomor meter. Tombol aktif setelah nomor diisi.</p>
+                <p className="text-ink text-[12px]">Menunggu peserta mengisi nomor meter. Tombol aktif setelah nomor diisi.</p>
             )}
 
             {row.kind === 'bensin' && row.status !== 'handed_over' && (
@@ -128,7 +148,7 @@ function Actions({ row }: { row: Row }) {
                             href={row.wa}
                             target="_blank"
                             rel="noopener noreferrer"
-                            onClick={() => post(`/admin/pemenuhan/bensin/${row.id}/hubungi`)}
+                            onClick={() => post(adminUrl(`/pemenuhan/bensin/${row.id}/hubungi`))}
                             className="bg-lime flex h-10 items-center justify-center rounded-full text-[12px] font-extrabold"
                         >
                             Hubungi lewat WhatsApp
@@ -150,7 +170,7 @@ function Actions({ row }: { row: Row }) {
                 <Btn
                     variant="yellow"
                     className="h-10 w-full justify-center rounded-full"
-                    onClick={() => post(`/admin/pemenuhan/barang/${row.id}/kirim`)}
+                    onClick={() => post(adminUrl(`/pemenuhan/barang/${row.id}/kirim`))}
                 >
                     Tandai dikirim
                 </Btn>
@@ -159,13 +179,13 @@ function Actions({ row }: { row: Row }) {
                 <Btn
                     variant="yellow"
                     className="h-10 w-full justify-center rounded-full"
-                    onClick={() => post(`/admin/pemenuhan/barang/${row.id}/selesai`)}
+                    onClick={() => post(adminUrl(`/pemenuhan/barang/${row.id}/selesai`))}
                 >
                     Tandai selesai diterima
                 </Btn>
             )}
             {row.kind === 'barang' && row.status === 'pending_address' && (
-                <p className="text-ink/55 text-[12px]">Menunggu peserta mengisi alamat pengiriman.</p>
+                <p className="text-ink text-[12px]">Menunggu peserta mengisi alamat pengiriman.</p>
             )}
 
             {row.kind === 'bantuan' && (
@@ -184,7 +204,7 @@ function Actions({ row }: { row: Row }) {
                         variant="yellow"
                         className="h-10 w-full justify-center rounded-full"
                         disabled={help.data.destination.length < 8 || help.processing}
-                        onClick={() => help.post(`/admin/pemenuhan/bantuan/${row.id}`, { preserveScroll: true })}
+                        onClick={() => help.post(adminUrl(`/pemenuhan/bantuan/${row.id}`), { preserveScroll: true })}
                     >
                         Simpan nomor dan kembalikan ke antrean
                     </Btn>
@@ -199,7 +219,7 @@ function Actions({ row }: { row: Row }) {
 
             <Modal open={dialog === 'tokenFail' || dialog === 'topupWrong'} onClose={close}>
                 <h3 className="pr-8 text-[15px] font-extrabold">{dialog === 'tokenFail' ? 'Tandai token gagal' : 'Nomor tidak bisa diisi'}</h3>
-                <p className="text-ink/55 mt-1 text-[12px]">
+                <p className="text-ink mt-1 text-[12px]">
                     Hitungan gagal bertambah ({(row.failed ?? 0) + 1}/{row.max}). Peserta diminta mengisi ulang nomor; setelah batas, masuk Perlu
                     bantuan.
                 </p>
@@ -222,7 +242,9 @@ function Actions({ row }: { row: Row }) {
                         disabled={(dialog === 'tokenFail' && !fail.data.reason.trim()) || fail.processing}
                         onClick={() =>
                             fail.post(
-                                dialog === 'tokenFail' ? `/admin/pemenuhan/token/${row.id}/gagal` : `/admin/pemenuhan/topup/${row.id}/nomor-salah`,
+                                dialog === 'tokenFail'
+                                    ? adminUrl(`/pemenuhan/token/${row.id}/gagal`)
+                                    : adminUrl(`/pemenuhan/topup/${row.id}/nomor-salah`),
                                 {
                                     preserveScroll: true,
                                     onSuccess: close,
@@ -257,7 +279,7 @@ function Actions({ row }: { row: Row }) {
                         variant="yellow"
                         className="h-10 justify-center rounded-full"
                         disabled={!hand.data.date || !hand.data.recipient.trim() || hand.processing}
-                        onClick={() => hand.post(`/admin/pemenuhan/bensin/${row.id}/serahkan`, { preserveScroll: true, onSuccess: close })}
+                        onClick={() => hand.post(adminUrl(`/pemenuhan/bensin/${row.id}/serahkan`), { preserveScroll: true, onSuccess: close })}
                     >
                         Simpan serah terima
                     </Btn>
@@ -268,20 +290,97 @@ function Actions({ row }: { row: Row }) {
 }
 
 /** A3 Pemenuhan (desain): tab per jenis, daftar di kiri, detail dan aksi di kanan. */
-export default function Pemenuhan({ tab: initial, counts, rows }: { tab: Tab; counts: Record<Tab, number>; rows: Record<Tab, Row[]> }) {
+export default function Pemenuhan({
+    tab: initial,
+    counts,
+    rows,
+    from,
+    to,
+    view,
+    historyCounts,
+}: {
+    tab: Tab;
+    counts: Record<Tab, number>;
+    rows: Record<Tab, Row[]>;
+    from: string | null;
+    to: string | null;
+    view: View;
+    historyCounts: Record<Tab, number>;
+}) {
     const tab = initial;
     const [q, setQ] = useState('');
     const [picked, setPicked] = useState<string | null>(null);
     const list = rows[tab].filter((r) => matches(q, r.name, r.whatsapp, r.prize, r.destination ?? null, r.claim, r.area ?? null));
     const row = list.find((r) => r.key === picked) ?? list[0];
     const meta = TABS.find((t) => t.key === tab)!;
+    const history = view === 'riwayat';
+    // Parameter yang dibawa saat pindah tab, ganti tanggal, atau ekspor.
+    const query = (extra: Record<string, string | undefined>) =>
+        Object.fromEntries(
+            Object.entries({ tab, lihat: history ? 'riwayat' : undefined, dari: from || undefined, sampai: to || undefined, ...extra }).filter(
+                (e): e is [string, string] => Boolean(e[1]),
+            ),
+        );
+    const href = (extra: Record<string, string | undefined>) => adminUrl(`/pemenuhan?${new URLSearchParams(query(extra))}`);
 
     return (
         <AdminLayout active="pemenuhan" title="Pemenuhan" subtitle={meta.hint}>
-            <PillTabs
-                active={tab}
-                tabs={TABS.map((t) => ({ key: t.key, label: t.label, href: `/admin/pemenuhan?tab=${t.key}`, count: counts[t.key] }))}
-            />
+            <PillTabs active={tab} tabs={TABS.map((t) => ({ key: t.key, label: t.label, href: href({ tab: t.key }), count: counts[t.key] }))} />
+
+            <div className="mt-3 inline-flex rounded-full bg-white p-1" role="tablist" aria-label="Tampilan">
+                {(
+                    [
+                        ['antrean', `Perlu diproses (${counts[tab]})`],
+                        ['riwayat', `Riwayat (${historyCounts[tab]})`],
+                    ] as const
+                ).map(([key, label]) => (
+                    <Link
+                        key={key}
+                        href={href({ lihat: key === 'riwayat' ? 'riwayat' : undefined })}
+                        preserveScroll
+                        role="tab"
+                        aria-selected={view === key}
+                        className={cn(
+                            'rounded-full px-4 py-1.5 text-[12px] font-extrabold transition',
+                            view === key ? 'bg-ink text-white' : 'text-ink hover:text-ink',
+                        )}
+                    >
+                        {label}
+                    </Link>
+                ))}
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-end gap-2">
+                <label className="text-[11px] font-bold">
+                    Dari
+                    <DateInput
+                        value={from ?? ''}
+                        onChange={(v) =>
+                            router.get(adminUrl('/pemenuhan'), query({ dari: v || undefined }), { preserveScroll: true, preserveState: true })
+                        }
+                        className="mt-1 w-40"
+                    />
+                </label>
+                <label className="text-[11px] font-bold">
+                    Sampai
+                    <DateInput
+                        value={to ?? ''}
+                        onChange={(v) =>
+                            router.get(adminUrl('/pemenuhan'), query({ sampai: v || undefined }), { preserveScroll: true, preserveState: true })
+                        }
+                        className="mt-1 w-40"
+                    />
+                </label>
+                <ExportButton
+                    className="ml-auto"
+                    href={adminUrl(`/pemenuhan/ekspor?${new URLSearchParams(query({ tab: undefined }))}`)}
+                    active={[
+                        history ? 'tampilan Riwayat' : 'tampilan Perlu diproses',
+                        'semua tab (Top up sampai Perlu bantuan)',
+                        (from || to) && `diperbarui ${from ?? '...'} s/d ${to ?? '...'}`,
+                    ]}
+                />
+            </div>
 
             <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
                 <section className="rounded-2xl bg-white p-4">
@@ -299,7 +398,7 @@ export default function Pemenuhan({ tab: initial, counts, rows }: { tab: Tab; co
                                 >
                                     <span className="min-w-0 flex-1">
                                         <span className="block truncate text-[13px] font-extrabold">{r.name}</span>
-                                        <span className="text-ink/55 block truncate text-[11px]">
+                                        <span className="text-ink block truncate text-[11px]">
                                             {r.prize}
                                             {r.value ? ` · ${r.value}` : ''}
                                             {r.destination ? ` · ${r.destination}` : r.area ? ` · ${r.area}` : ''}
@@ -318,16 +417,17 @@ export default function Pemenuhan({ tab: initial, counts, rows }: { tab: Tab; co
                                         >
                                             {r.label}
                                         </span>
-                                        <span className="text-ink/40 text-[10px]">{r.at}</span>
+                                        <span className="text-ink text-[10px]">{r.at}</span>
+                                        {history && r.processed && <span className="text-ink text-[10px]">oleh {r.processed.by}</span>}
                                     </span>
                                 </button>
                             </li>
                         ))}
                     </ul>
                     {list.length === 0 && (
-                        <p className="text-ink/45 flex flex-col items-center gap-2 py-12 text-[12px]">
+                        <p className="text-ink flex flex-col items-center gap-2 py-12 text-[12px]">
                             <Inbox className="size-6" />
-                            Tidak ada antrean {meta.label.toLowerCase()}.
+                            {history ? `Belum ada riwayat ${meta.label.toLowerCase()}.` : `Tidak ada antrean ${meta.label.toLowerCase()}.`}
                         </p>
                     )}
                 </section>
@@ -335,8 +435,16 @@ export default function Pemenuhan({ tab: initial, counts, rows }: { tab: Tab; co
                 <aside className="h-fit rounded-2xl bg-white p-5 xl:sticky xl:top-4">
                     {row ? (
                         <>
-                            <p className="text-ink/50 text-[11px] font-bold">{row.prize}</p>
-                            <h2 className="text-[18px] leading-tight font-extrabold">{row.name}</h2>
+                            <p className="text-ink text-[11px] font-bold">{row.prize}</p>
+                            <h2 className="text-[18px] leading-tight font-extrabold">
+                                {row.participant_id ? (
+                                    <Link href={adminUrl(`/pengguna/peserta/${row.participant_id}`)} className="hover:underline">
+                                        {row.name}
+                                    </Link>
+                                ) : (
+                                    row.name
+                                )}
+                            </h2>
                             {row.whatsapp && <Phone value={row.whatsapp} />}
                             <dl className="divide-ink/5 mt-3 divide-y">
                                 {row.value && <Field label="Nilai">{row.value}</Field>}
@@ -363,17 +471,61 @@ export default function Pemenuhan({ tab: initial, counts, rows }: { tab: Tab; co
                                 )}
                                 {row.claim && (
                                     <Field label="Klaim" mono>
-                                        {row.claim}
+                                        {row.claim_id ? (
+                                            <Link href={adminUrl(`/semua-klaim/${row.claim_id}`)} className="hover:underline">
+                                                {row.claim}
+                                            </Link>
+                                        ) : (
+                                            row.claim
+                                        )}
                                     </Field>
                                 )}
                                 {row.outlet && <Field label="Warung">{row.outlet}</Field>}
                             </dl>
-                            <div className="mt-4">
-                                <Actions key={row.key} row={row} />
-                            </div>
+                            {history ? (
+                                <div className="mt-4 space-y-2">
+                                    <div className="bg-cream/70 rounded-xl px-3 py-2.5 text-[12px]">
+                                        <p className="text-ink text-[11px] font-bold">Catatan proses</p>
+                                        {row.processed ? (
+                                            <>
+                                                <p className="mt-0.5 font-extrabold">{row.processed.action}</p>
+                                                <p className="text-ink">
+                                                    oleh {row.processed.by} · {row.processed.at ?? '-'}
+                                                </p>
+                                                {row.processed.reference && (
+                                                    <p className="text-ink">
+                                                        Referensi: <span className="font-mono">{row.processed.reference}</span>
+                                                    </p>
+                                                )}
+                                            </>
+                                        ) : (
+                                            <p className="text-ink mt-0.5">
+                                                Tidak ada catatan proses (diproses sebelum pencatatan atau oleh sistem).
+                                            </p>
+                                        )}
+                                    </div>
+                                    {row.wa && (
+                                        <BtnLink
+                                            href={row.wa}
+                                            external
+                                            variant="outline"
+                                            className="h-10 w-full justify-center rounded-full border-2"
+                                        >
+                                            WhatsApp peserta
+                                        </BtnLink>
+                                    )}
+                                    <p className="text-ink text-[11px]">
+                                        Ada yang salah? Hubungi peserta lewat WhatsApp, lalu cek detailnya di Log aktivitas.
+                                    </p>
+                                </div>
+                            ) : (
+                                <div className="mt-4" data-manage>
+                                    <Actions key={row.key} row={row} />
+                                </div>
+                            )}
                         </>
                     ) : (
-                        <p className="text-ink/45 py-12 text-center text-[12px]">Pilih antrean di kiri untuk melihat detail.</p>
+                        <p className="text-ink py-12 text-center text-[12px]">Pilih antrean di kiri untuk melihat detail.</p>
                     )}
                 </aside>
             </div>

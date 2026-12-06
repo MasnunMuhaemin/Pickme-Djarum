@@ -18,7 +18,7 @@ class MapController extends Controller
 {
     public function __invoke(): Response
     {
-        $outlets = Outlet::with(['area', 'board.slots'])->where('status', 'active')->whereNotNull('lat')->orderBy('code')->get()
+        $outlets = Outlet::with(['area', 'board.slots'])->where('status', 'active')->whereNull('archived_at')->whereNotNull('lat')->orderBy('code')->get()
             ->map(fn (Outlet $o) => [
                 'key' => "w{$o->id}",
                 'code' => $o->code,
@@ -33,7 +33,7 @@ class MapController extends Controller
                 'maps' => self::mapsLink((float) $o->lat, (float) $o->lng),
             ]);
 
-        $partners = Partner::where('type', 'umum')->where('status', 'active')->whereNotNull('lat')->orderBy('name')->get()
+        $partners = Partner::where('type', 'umum')->where('status', 'active')->whereNull('archived_at')->whereNotNull('lat')->orderBy('name')->get()
             ->map(function (Partner $p) {
                 $type = VoucherType::where('partner_id', $p->id)->orderByDesc('value')->first();
 

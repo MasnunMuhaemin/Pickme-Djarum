@@ -1,9 +1,10 @@
 import { DateInput, SelectInput, rupiah } from '@/features/admin/ui';
 import AdminLayout from '@/layouts/admin-layout';
+import { adminUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Link, router } from '@inertiajs/react';
 import type { LucideIcon } from 'lucide-react';
-import { Camera, ChevronRight, Clock, LayoutGrid, Store, Tag, TrendingUp } from 'lucide-react';
+import { Camera, ChevronRight, Clock, LayoutGrid, QrCode, Store, Tag, TrendingUp } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
 type Stats = {
@@ -15,8 +16,11 @@ type Stats = {
     totalSlots: number;
     redeemed: number;
     redeemedValue: number;
+    packUsed: number;
+    packTotal: number;
+    packFailed: number;
 };
-type Recent = { code: string; outlet: string | null; kind: string; status: string; ago: string | null };
+type Recent = { id: number; code: string; outlet: string | null; kind: string; status: string; ago: string | null };
 
 function Panel({
     title,
@@ -36,7 +40,7 @@ function Panel({
             <div className="flex items-start justify-between gap-2">
                 <div>
                     <h2 className="text-[14px] font-extrabold">{title}</h2>
-                    {subtitle && <p className="text-ink/50 text-[11px]">{subtitle}</p>}
+                    {subtitle && <p className="text-ink text-[11px]">{subtitle}</p>}
                 </div>
                 {right}
             </div>
@@ -75,7 +79,7 @@ function StatCard({
                     <p className={cn('text-[26px] leading-none font-extrabold tracking-tight', dark && 'text-lime')}>{value}</p>
                     <p className={cn('mt-1 text-[12px] font-bold', dark ? 'text-cream' : 'text-ink')}>{label}</p>
                     {hint && (
-                        <p className={cn('truncate text-[10px]', hintDanger ? 'text-[#b42318]' : dark ? 'text-cream/55' : 'text-ink/50')}>{hint}</p>
+                        <p className={cn('truncate text-[10px]', hintDanger ? 'text-[#b42318]' : dark ? 'text-cream/55' : 'text-ink')}>{hint}</p>
                     )}
                 </div>
             </div>
@@ -209,21 +213,27 @@ function Donut({ parts, center, sub, size = 150 }: { parts: { value: number; col
             <div className="absolute inset-0 grid place-items-center text-center">
                 <div>
                     <p className="text-[24px] leading-none font-extrabold">{center}</p>
-                    {sub && <p className="text-ink/50 mt-1 text-[10px]">{sub}</p>}
+                    {sub && <p className="text-ink mt-1 text-[10px]">{sub}</p>}
                 </div>
             </div>
         </div>
     );
 }
 
-function Legend({ items }: { items: { label: string; value: number; color: string }[] }) {
+function Legend({ items }: { items: { label: string; value: number; color: string; href?: string }[] }) {
     return (
         <ul className="mt-3 space-y-1.5 text-[11px]">
             {items.map((it) => (
                 <li key={it.label} className="flex items-center justify-between gap-3">
                     <span className="flex items-center gap-2">
                         <span className="size-2.5 rounded-full" style={{ background: it.color }} />
-                        {it.label}
+                        {it.href ? (
+                            <Link href={it.href} className="hover:underline">
+                                {it.label}
+                            </Link>
+                        ) : (
+                            it.label
+                        )}
                     </span>
                     <span className="font-extrabold">{it.value}</span>
                 </li>
@@ -293,7 +303,7 @@ export default function Beranda({
     claimStatus: { approved: number; waiting: number; rejected: number };
     prizes: { label: string; count: number }[];
     perArea: { name: string; used: number; total: number }[];
-    topOutlets: { code: string; name: string; used: number; total: number }[];
+    topOutlets: { id: number; code: string; name: string; used: number; total: number }[];
     queues: { label: string; count: number; href: string; danger?: boolean }[];
     recent: Recent[];
     perPartner: { name: string; count: number }[];
@@ -315,17 +325,17 @@ export default function Beranda({
     const [to, setTo] = useState(range?.to ?? '');
     const months = monthOptions();
     const monthValue = range ? (months.find((m) => m.value === `${range.from}|${range.to}`)?.value ?? '') : '';
-    const applyRange = (a: string, b: string) => a && b && router.get('/admin', { dari: a, sampai: b }, { preserveScroll: true });
+    const applyRange = (a: string, b: string) => a && b && router.get(adminUrl(), { dari: a, sampai: b }, { preserveScroll: true });
 
     return (
-        <AdminLayout active="beranda" title="Beranda" subtitle="Ringkasan program Lotre Warung">
+        <AdminLayout active="beranda" title="Beranda" subtitle="Ringkasan program PICK(ME)">
             {/* Filter periode: berlaku untuk semua panel kecuali antrean pemenuhan (selalu antrean saat ini). */}
             <div className="-mt-2 mb-4 flex flex-wrap items-center gap-2">
-                <span className="text-ink/55 text-[12px] font-bold">Periode</span>
+                <span className="text-ink text-[12px] font-bold">Periode</span>
                 {PERIODS.map((p) => (
                     <Link
                         key={p.key}
-                        href={p.key === '7' ? '/admin' : `/admin?periode=${p.key}`}
+                        href={p.key === '7' ? adminUrl() : adminUrl(`?periode=${p.key}`)}
                         preserveScroll
                         className={cn(
                             'rounded-full px-3.5 py-1.5 text-[12px] font-extrabold transition',
@@ -336,7 +346,7 @@ export default function Beranda({
                     </Link>
                 ))}
                 {/* Rentang bebas lewat kalender, atau satu bulan penuh. */}
-                <span className="text-ink/30 mx-1 hidden sm:inline">|</span>
+                <span className="text-ink mx-1 hidden sm:inline">|</span>
                 <DateInput
                     value={from}
                     onChange={(v) => {
@@ -345,7 +355,7 @@ export default function Beranda({
                     }}
                     className={cn('w-40', period === 'rentang' && 'ring-2 ring-[#0b0b0b]')}
                 />
-                <span className="text-ink/55 text-[12px] font-bold">s/d</span>
+                <span className="text-ink text-[12px] font-bold">s/d</span>
                 <DateInput
                     value={to}
                     onChange={(v) => {
@@ -367,13 +377,13 @@ export default function Beranda({
                     className="w-44"
                 />
             </div>
-            <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-3 2xl:grid-cols-5">
                 <StatCard
                     icon={Camera}
                     value={stats.claims}
                     label={period === 'hari' ? 'Klaim hari ini' : `Klaim ${current.text}`}
                     hint={period === 'hari' ? (oldest ? `Klaim pertama ${oldest}` : 'Belum ada klaim hari ini') : 'Klaim disetujui'}
-                    href="/admin/antrean-foto"
+                    href={adminUrl('/antrean-foto')}
                 />
                 <StatCard
                     icon={Clock}
@@ -381,14 +391,14 @@ export default function Beranda({
                     label="Perlu diproses"
                     hint={stats.needsHelp ? `${stats.needsHelp} perlu bantuan` : 'Pemenuhan dan kirim voucher'}
                     hintDanger={stats.needsHelp > 0}
-                    href="/admin/pemenuhan"
+                    href={adminUrl('/pemenuhan')}
                 />
                 <StatCard
                     icon={LayoutGrid}
                     value={stats.usedSlots}
-                    label="Hadiah terpakai"
-                    hint={`dari ${stats.totalSlots} hadiah · ${current.text}`}
-                    href="/admin/papan"
+                    label="Kotak terpakai"
+                    hint={`dari ${stats.totalSlots} kotak · ${current.text}`}
+                    href={adminUrl('/papan')}
                     dark
                     progress={stats.totalSlots ? (stats.usedSlots / stats.totalSlots) * 100 : 0}
                 />
@@ -397,12 +407,20 @@ export default function Beranda({
                     value={stats.redeemed}
                     label="Voucher ditukar"
                     hint={`${current.label} · ${rupiah(stats.redeemedValue)}`}
-                    href="/admin/pembayaran"
+                    href={adminUrl('/pembayaran')}
+                />
+                <StatCard
+                    icon={QrCode}
+                    value={`${stats.packUsed}/${stats.packTotal}`}
+                    label="QR produk terpakai"
+                    hint={stats.packFailed ? `${stats.packFailed} percobaan ditolak · seluruh program` : 'Seluruh program'}
+                    hintDanger={stats.packFailed > 0}
+                    href={adminUrl('/qr-bungkus')}
                 />
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-                <Panel title="Klaim" subtitle={current.chart} right={<TrendingUp className="text-ink/40 size-4" />}>
+                <Panel title="Klaim" subtitle={current.chart} right={<TrendingUp className="text-ink size-4" />}>
                     <LineChart days={days} />
                 </Panel>
                 <Panel title="Status klaim" subtitle={`${current.label} · ${claimTotal} klaim`}>
@@ -417,16 +435,21 @@ export default function Beranda({
                     />
                     <Legend
                         items={[
-                            { label: 'Disetujui', value: claimStatus.approved, color: '#8fc31f' },
-                            { label: 'Menunggu kode hadiah', value: claimStatus.waiting, color: '#0b0b0b' },
-                            { label: 'Ditolak', value: claimStatus.rejected, color: '#d0271d' },
+                            { label: 'Disetujui', value: claimStatus.approved, color: '#8fc31f', href: adminUrl('/semua-klaim?status=approved') },
+                            {
+                                label: 'Menunggu kode unik',
+                                value: claimStatus.waiting,
+                                color: '#0b0b0b',
+                                href: adminUrl('/semua-klaim?status=draft'),
+                            },
+                            { label: 'Ditolak', value: claimStatus.rejected, color: '#d0271d', href: adminUrl('/semua-klaim?status=rejected') },
                         ]}
                     />
                 </Panel>
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <Panel title="Hadiah terpakai" subtitle={`Per jenis · ${current.label} · ${prizeTotal} hadiah`}>
+                <Panel title="Kotak terpakai" subtitle={`Per jenis · ${current.label} · ${prizeTotal} kotak`}>
                     <div className="flex items-center gap-4">
                         <Donut
                             size={110}
@@ -439,7 +462,7 @@ export default function Beranda({
                         <Legend items={prizes.map((p, i) => ({ label: p.label, value: p.count, color: ['#8fc31f', '#0b0b0b'][i] ?? '#e0a526' }))} />
                     </div>
                 </Panel>
-                <Panel title="Hadiah per area" subtitle={`Terpakai ${current.text} dari kapasitas`}>
+                <Panel title="Benefit per area" subtitle={`Terpakai ${current.text} dari kapasitas`}>
                     <div className="space-y-3">
                         {perArea.map((a) => (
                             <div key={a.name}>
@@ -454,22 +477,24 @@ export default function Beranda({
                         ))}
                     </div>
                 </Panel>
-                <Panel title="Warung teratas" subtitle={`Hadiah terpakai terbanyak · ${current.label}`}>
+                <Panel title="Warung teratas" subtitle={`Benefit terpakai terbanyak · ${current.label}`}>
                     <ul className="space-y-3">
                         {topOutlets.map((o, i) => (
                             <li key={o.code} className="flex items-center gap-3">
-                                <span
-                                    className={cn(
-                                        'grid size-8 shrink-0 place-items-center rounded-full',
-                                        i === 0 ? 'bg-lime text-ink' : 'bg-cream-deep text-ink/70',
-                                    )}
-                                >
-                                    <Store className="size-4" />
-                                </span>
-                                <span className="min-w-0 flex-1">
-                                    <span className="block text-[12px] font-extrabold">{o.code}</span>
-                                    <span className="text-ink/50 block truncate text-[10px]">{o.name}</span>
-                                </span>
+                                <Link href={adminUrl(`/papan/${o.code}`)} className="flex min-w-0 flex-1 items-center gap-3 hover:underline">
+                                    <span
+                                        className={cn(
+                                            'grid size-8 shrink-0 place-items-center rounded-full',
+                                            i === 0 ? 'bg-lime text-ink' : 'bg-cream-deep text-ink',
+                                        )}
+                                    >
+                                        <Store className="size-4" />
+                                    </span>
+                                    <span className="min-w-0 flex-1">
+                                        <span className="block text-[12px] font-extrabold">{o.code}</span>
+                                        <span className="text-ink block truncate text-[10px]">{o.name}</span>
+                                    </span>
+                                </Link>
                                 <span className="text-[12px] font-extrabold tabular-nums">
                                     {o.used}/{o.total}
                                 </span>
@@ -497,7 +522,7 @@ export default function Beranda({
                     title="Klaim terbaru"
                     right={
                         <Link
-                            href="/admin/antrean-foto"
+                            href={adminUrl('/antrean-foto')}
                             className="border-ink/20 flex items-center gap-1 rounded-full border-2 px-3 py-1 text-[11px] font-bold"
                         >
                             Lihat semua <ChevronRight className="size-3.5" />
@@ -507,7 +532,7 @@ export default function Beranda({
                     <div className="overflow-x-auto">
                         <table className="w-full min-w-[480px] text-[12px]">
                             <thead>
-                                <tr className="text-ink/50 text-left text-[11px]">
+                                <tr className="text-ink text-left text-[11px]">
                                     <th className="py-2 font-semibold">Klaim</th>
                                     <th className="py-2 font-semibold">Titik</th>
                                     <th className="py-2 font-semibold">Jenis</th>
@@ -520,21 +545,25 @@ export default function Beranda({
                                     const chip = STATUS_CHIP[r.status] ?? { label: r.status, className: 'bg-cream-deep' };
                                     return (
                                         <tr key={r.code}>
-                                            <td className="py-2.5 font-extrabold">{r.code}</td>
+                                            <td className="py-2.5 font-extrabold">
+                                                <Link href={adminUrl(`/semua-klaim/${r.id}`)} className="hover:underline">
+                                                    {r.code}
+                                                </Link>
+                                            </td>
                                             <td className="py-2.5">{r.outlet ?? '-'}</td>
-                                            <td className="text-ink/60 py-2.5">{r.kind}</td>
+                                            <td className="text-ink py-2.5">{r.kind}</td>
                                             <td className="py-2.5">
                                                 <span className={cn('rounded-full px-2.5 py-0.5 text-[10px] font-extrabold', chip.className)}>
                                                     {chip.label}
                                                 </span>
                                             </td>
-                                            <td className="text-ink/50 py-2.5 text-right">{r.ago ?? '-'}</td>
+                                            <td className="text-ink py-2.5 text-right">{r.ago ?? '-'}</td>
                                         </tr>
                                     );
                                 })}
                                 {recent.length === 0 && (
                                     <tr>
-                                        <td colSpan={5} className="text-ink/50 py-6 text-center">
+                                        <td colSpan={5} className="text-ink py-6 text-center">
                                             Belum ada klaim.
                                         </td>
                                     </tr>
@@ -548,7 +577,7 @@ export default function Beranda({
                     subtitle={`${current.label} · ${partnerWeek.partners} mitra · ${partnerWeek.vouchers} voucher · ${rupiah(partnerWeek.value)}`}
                 >
                     {perPartner.length === 0 ? (
-                        <p className="text-ink/50 py-6 text-center text-[12px]">Belum ada penukaran minggu lalu.</p>
+                        <p className="text-ink py-6 text-center text-[12px]">Belum ada penukaran minggu lalu.</p>
                     ) : (
                         <div className="space-y-2.5">
                             {perPartner.map((p, i) => (

@@ -1,6 +1,7 @@
 import { LimePage } from '@/features/participant/components/lime-page';
 import { Input, PrimaryButton } from '@/features/participant/components/ui';
 import type { Reward } from '@/features/participant/rewards';
+import { participantUrl } from '@/lib/paths';
 import { useForm } from '@inertiajs/react';
 import { FormEvent } from 'react';
 
@@ -46,14 +47,14 @@ export default function NomorTujuan({ voucher, reward, maxFailures = 3 }: { vouc
 
     function submit(e?: FormEvent) {
         e?.preventDefault();
-        if (ready) form.post(`/participant/nomor-tujuan/${voucher.id}`, { preserveScroll: true });
+        if (ready) form.post(participantUrl(`/nomor-tujuan/${voucher.id}`), { preserveScroll: true });
     }
 
     return (
         <LimePage
             title="Nomor tujuan"
             subtitle={copy.subtitle}
-            back="/participant/hadiah"
+            back={participantUrl('/hadiah')}
             nav="hadiah"
             hideBottomNav
             footer={

@@ -65,14 +65,14 @@ export default function Hadiahku({ rewards = [], approvedClaims = 0 }: { rewards
     const followUps = rewards.filter((reward) => reward.follow_up && reward.href);
 
     return (
-        <ParticipantLayout title="Hadiahku" nav="hadiah">
+        <ParticipantLayout title="Benefitku" nav="hadiah">
             <div className="lime-hero px-5 pt-4 pb-14 md:px-8 md:pt-6">
                 <div className="flex items-center justify-end gap-2">
                     <span className="text-cream rounded-full bg-[#0b0b0b] px-3.5 py-1.5 text-[12px] font-extrabold">Cap {caps} / 10</span>
                 </div>
-                <h1 className="mt-2 text-[36px] leading-none font-extrabold tracking-tight text-[#0b0b0b] md:text-[44px]">Hadiahku</h1>
+                <h1 className="mt-2 text-[36px] leading-none font-extrabold tracking-tight text-[#0b0b0b] md:text-[44px]">Benefitku</h1>
                 <p className="mt-2 text-[13px] font-semibold md:text-sm">
-                    {rewardCount} hadiah dari {approvedClaims} klaim disetujui.
+                    {rewardCount} benefit dari {approvedClaims} klaim disetujui.
                 </p>
             </div>
 
@@ -93,7 +93,7 @@ export default function Hadiahku({ rewards = [], approvedClaims = 0 }: { rewards
                 </div>
 
                 {rewards.length === 0 && (
-                    <p className="text-ink-soft rounded-2xl bg-white/60 p-4 text-center text-[12px]">Belum ada hadiah. Selesaikan klaim dulu.</p>
+                    <p className="text-ink-soft rounded-2xl bg-white/60 p-4 text-center text-[12px]">Belum ada benefit. Selesaikan klaim dulu.</p>
                 )}
             </div>
         </ParticipantLayout>

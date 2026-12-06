@@ -15,7 +15,8 @@ class EnsureClaimOpen
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $code = strtoupper((string) ($request->input('outlet') ?: $request->session()->get('claim_outlet') ?: 'W07'));
+        // Sama dengan ClaimController::outletCode: warung hasil scan papan diutamakan.
+        $code = strtoupper((string) ($request->session()->get('claim_outlet') ?: $request->input('outlet') ?: 'W07'));
         $outlet = Outlet::with('board')->where('code', $code)->first();
 
         if (! $outlet || ! $outlet->isActive() || $outlet->board?->status !== 'active') {
@@ -23,7 +24,7 @@ class EnsureClaimOpen
                 ->withErrors(['claim' => 'Program sedang dijeda. Klaimmu aman dan bisa dilanjutkan nanti.']);
         }
         if (! $outlet->board?->slots()->exists()) {
-            return to_route('participant.home')->withErrors(['full' => 'Papan titik ini belum terisi. Coba titik lain.']);
+            return to_route('participant.home')->withErrors(['full' => 'Warung ini belum siap. Coba warung lain.']);
         }
 
         return $next($request);

@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class DeviceEvent extends Model
 {
-    protected $fillable = ['participant_id', 'device_id', 'event_type', 'ip', 'risk_flag', 'reason', 'occurred_at'];
+    protected $fillable = ['participant_id', 'device_id', 'browser_fp', 'event_type', 'ip', 'lat', 'lng', 'accuracy_m', 'risk_flag', 'reason', 'occurred_at'];
 
     protected $casts = ['occurred_at' => 'datetime'];
 

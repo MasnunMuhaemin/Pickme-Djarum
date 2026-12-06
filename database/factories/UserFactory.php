@@ -30,6 +30,8 @@ class UserFactory extends Factory
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
+            // Hanya berlaku bila is_admin; test admin lama mengharapkan hak penuh.
+            'role' => 'super_admin',
         ];
     }
 

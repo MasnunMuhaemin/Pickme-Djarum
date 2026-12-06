@@ -6,6 +6,7 @@ use App\Models\Outlet;
 use App\Models\Participant;
 use App\Models\Partner;
 use App\Models\Setting;
+use App\Support\AdminAccess;
 use App\Support\AdminQueues;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Http\Request;
@@ -54,20 +55,27 @@ class HandleInertiaRequests extends Middleware
                     : null,
             ],
             // Panel admin: badge antrean di sidebar dan status jeda untuk Tombol Darurat.
-            'admin' => fn () => $request->user()?->is_admin && $request->is('admin', 'admin/*') ? [
+            'admin' => fn () => $request->user()?->is_admin && $request->routeIs('admin.*') ? [
                 'badges' => AdminQueues::badges(),
+                // Viewer: tombol aksi disembunyikan (server tetap menolak lewat EnsureAdmin).
+                'canManage' => $request->user()->canManage(),
+                // Izin menu akun ini: sidebar, tombol aksi, dan tombol export mengikuti (server tetap menolak).
+                'access' => AdminAccess::of($request->user()),
+                'editableMenus' => array_keys(array_filter(AdminAccess::MENUS, fn ($menu) => $menu[2] !== null)),
                 'paused' => Setting::programPaused(),
                 'pauseReason' => Setting::get('program_pause_reason'),
-                'outlets' => Outlet::orderBy('code')->get(['id', 'code', 'name', 'status']),
+                'outlets' => Outlet::whereNull('archived_at')->orderBy('code')->get(['id', 'code', 'name', 'status']),
             ] : null,
             // Akun mitra yang sedang masuk (halaman /mitra): nama di header.
-            'partner' => fn () => $request->is('mitra', 'mitra/*') && $request->session()->get('partner_id')
+            'partner' => fn () => $request->routeIs('mitra.*') && $request->session()->get('partner_id')
                 ? Partner::find($request->session()->get('partner_id'))?->only(['name', 'type'])
                 : null,
             // Mystery gift aktif/nonaktif (CMS): kado di kartu cap disembunyikan saat nonaktif.
-            'mysteryEnabled' => fn () => $request->is('participant', 'participant/*') ? (bool) Setting::get('mystery_enabled', true) : null,
+            'mysteryEnabled' => fn () => $request->routeIs('participant.*') ? (bool) Setting::get('mystery_enabled', true) : null,
+            // Batas usia pendaftar dari Pengaturan CMS (participant.min_age), untuk teks form daftar dan persetujuan.
+            'minAge' => fn () => $request->routeIs('participant.*') ? (int) config('participant.min_age') : null,
             // Kalimat di gambar voucher peserta (diatur admin di Pengaturan).
-            'voucherLines' => fn () => $request->is('participant', 'participant/*') ? Setting::voucherLines() : null,
+            'voucherLines' => fn () => $request->routeIs('participant.*') ? Setting::voucherLines() : null,
             'flash' => [
                 'status' => fn () => $request->session()->get('status'),
                 'pin' => fn () => $request->session()->get('partner_pin'),

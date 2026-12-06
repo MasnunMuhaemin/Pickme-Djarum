@@ -1,10 +1,11 @@
 import { goBack } from '@/features/participant/nav-history';
+import { participantUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from '@headlessui/react';
 import { Link, router } from '@inertiajs/react';
-import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, X } from 'lucide-react';
-import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes, TouchEvent } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, CalendarDays, Check, ChevronDown, Eye, EyeOff, X } from 'lucide-react';
+import type { ChangeEvent, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes, TouchEvent } from 'react';
+import { useRef, useState } from 'react';
 
 type Tone = 'lime' | 'amber' | 'muted' | 'danger' | 'violet';
 
@@ -30,7 +31,7 @@ export function Badge({ children, tone = 'lime', className }: { children: ReactN
  */
 export function logoutParticipant() {
     router.flushAll();
-    router.post('/participant/keluar', {}, { onFinish: () => router.flushAll() });
+    router.post(participantUrl('/keluar'), {}, { onFinish: () => router.flushAll() });
 }
 
 /**
@@ -190,7 +191,8 @@ const inputClass =
     'h-12 w-full rounded-xl border border-ink/15 bg-white px-3.5 text-sm text-ink outline-none placeholder:text-ink-soft/60 focus:border-ink focus:ring-2 focus:ring-lime';
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
-    return <input {...props} className={cn(inputClass, props.className)} />;
+    // autoComplete off: nomor WhatsApp tidak dianggap "nama pengguna" untuk ditawari simpan sandi.
+    return <input autoComplete="off" {...props} className={cn(inputClass, props.className)} />;
 }
 
 export const WHATSAPP_MAX = 13;
@@ -202,18 +204,35 @@ export function toWhatsapp(value: string): string {
     return digits.slice(0, WHATSAPP_MAX);
 }
 
-export function PinInput({ className, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+/**
+ * Isian PIN 4 angka. Sengaja bukan type=password dan tanpa -webkit-text-security: iOS menganggap keduanya isian sandi
+ * lalu menawarkan "Save Password?". Yang tampil titik (•), angka aslinya disimpan oleh pemanggil lewat onChange.
+ */
+export function PinInput({ className, value, onChange, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
     const [visible, setVisible] = useState(false);
+    const digits = String(value ?? '');
+    function change(e: ChangeEvent<HTMLInputElement>) {
+        const raw = e.target.value;
+        // Titik yang tersisa = angka lama yang dipertahankan (hapus dari belakang); karakter lain = angka baru.
+        const next = visible ? raw.replace(/\D/g, '') : digits.slice(0, (raw.match(/•/g) ?? []).length) + raw.replace(/[^0-9]/g, '');
+        onChange?.({ target: { value: next.slice(0, 4) } } as ChangeEvent<HTMLInputElement>);
+    }
     return (
         <div className="relative">
             <input
                 {...props}
-                type={visible ? 'text' : 'password'}
+                type="text"
                 inputMode="numeric"
-                pattern="[0-9]*"
                 maxLength={4}
+                value={visible ? digits : '•'.repeat(digits.length)}
+                onChange={change}
                 autoComplete="off"
-                className={cn(inputClass, 'pr-12', className)}
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                data-1p-ignore
+                data-lpignore="true"
+                className={cn(inputClass, 'pr-12 tracking-[0.3em]', className)}
             />
             <button
                 type="button"
@@ -272,159 +291,39 @@ export function Select({
     );
 }
 
-const monthNames = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
-const dayNames = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
-const pad = (n: number) => String(n).padStart(2, '0');
-
+/**
+ * Tanggal memakai pemilih bawaan HP (iOS roda tanggal, Android kalender sistem), bukan kalender buatan sendiri:
+ * tahun, bulan, dan tanggal bisa dipilih tanpa popup menutup di tengah jalan.
+ */
 export function DateField({
     value,
     onChange,
     placeholder = 'Pilih tanggal',
+    max,
 }: {
     value: string;
     onChange: (value: string) => void;
     placeholder?: string;
+    max?: string;
 }) {
-    const [open, setOpen] = useState(false);
-    const [mode, setMode] = useState<'day' | 'year'>('day');
-    const box = useRef<HTMLDivElement>(null);
-    const yearList = useRef<HTMLDivElement>(null);
-    const parsed = value ? new Date(`${value}T00:00:00`) : null;
-    const [view, setView] = useState(() => {
-        const d = parsed ?? new Date();
-        return new Date(d.getFullYear(), d.getMonth(), 1);
-    });
-
-    useEffect(() => {
-        if (!open) return;
-        const close = (e: MouseEvent) => {
-            if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
-        };
-        document.addEventListener('mousedown', close);
-        return () => document.removeEventListener('mousedown', close);
-    }, [open]);
-
-    useEffect(() => {
-        if (!open || mode !== 'year') return;
-        yearList.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'center' });
-    }, [open, mode]);
-
-    const year = view.getFullYear();
-    const month = view.getMonth();
-    const first = (new Date(year, month, 1).getDay() + 6) % 7;
-    const total = new Date(year, month + 1, 0).getDate();
-    const today = new Date();
-    const label = parsed ? `${pad(parsed.getDate())} ${monthNames[parsed.getMonth()].slice(0, 3)} ${parsed.getFullYear()}` : placeholder;
-
-    const years = Array.from({ length: 101 }, (_, i) => today.getFullYear() - i);
-
-    function toggle() {
-        // Belum ada tanggal: langsung buka pilihan tahun supaya tidak perlu mundur per bulan.
-        if (!open) setMode(parsed ? 'day' : 'year');
-        setOpen(!open);
-    }
-
-    function pickYear(y: number) {
-        setView(new Date(y, Math.min(month, y === today.getFullYear() ? today.getMonth() : 11), 1));
-        setMode('day');
-    }
-
-    function pick(day: number) {
-        onChange(`${year}-${pad(month + 1)}-${pad(day)}`);
-        setOpen(false);
-    }
-
     return (
-        <div className="relative" ref={box}>
-            <button type="button" onClick={toggle} className={cn(inputClass, 'flex items-center justify-between text-left')}>
-                <span className={parsed ? 'text-ink' : 'text-ink-soft/70'}>{label}</span>
-                <CalendarDays className="text-ink-soft size-4 shrink-0" />
-            </button>
-            {open && (
-                <div className="border-ink/10 bg-cream text-ink absolute top-full left-0 z-50 mt-1 w-full min-w-[260px] rounded-2xl border p-3 shadow-xl">
-                    <div className="flex items-center justify-between">
-                        <button
-                            type="button"
-                            aria-label="Bulan sebelumnya"
-                            onClick={() => setView(new Date(year, month - 1, 1))}
-                            className="text-ink-soft hover:bg-cream-deep grid size-8 place-items-center rounded-full"
-                        >
-                            <ChevronLeft className="size-4" />
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setMode(mode === 'year' ? 'day' : 'year')}
-                            className="hover:bg-cream-deep text-ink flex items-center gap-1 rounded-full px-3 py-1 text-[12px] font-extrabold"
-                        >
-                            {monthNames[month]} {year}
-                            <ChevronDown className={cn('size-3.5 transition-transform', mode === 'year' && 'rotate-180')} />
-                        </button>
-                        <button
-                            type="button"
-                            aria-label="Bulan berikutnya"
-                            onClick={() => setView(new Date(year, month + 1, 1))}
-                            className="text-ink-soft hover:bg-cream-deep grid size-8 place-items-center rounded-full"
-                        >
-                            <ChevronRight className="size-4" />
-                        </button>
-                    </div>
-                    {mode === 'year' ? (
-                        <div ref={yearList} className="mt-2 grid max-h-56 grid-cols-4 gap-1.5 overflow-y-auto">
-                            {years.map((y) => (
-                                <button
-                                    key={y}
-                                    type="button"
-                                    data-active={y === year}
-                                    onClick={() => pickYear(y)}
-                                    className={cn(
-                                        'h-9 rounded-lg text-[12px] font-semibold',
-                                        y === year ? 'text-cream bg-[#0b0b0b]' : 'text-ink hover:bg-cream-deep',
-                                    )}
-                                >
-                                    {y}
-                                </button>
-                            ))}
-                        </div>
-                    ) : (
-                        <div className="mt-2 grid grid-cols-7 gap-1 text-center">
-                            {dayNames.map((d) => (
-                                <span key={d} className="text-ink-soft py-1 text-[9px] font-bold">
-                                    {d}
-                                </span>
-                            ))}
-                            {Array.from({ length: first }, (_, i) => (
-                                <span key={`e${i}`} />
-                            ))}
-                            {Array.from({ length: total }, (_, i) => {
-                                const day = i + 1;
-                                const isToday = today.getFullYear() === year && today.getMonth() === month && today.getDate() === day;
-                                const isSelected = parsed?.getFullYear() === year && parsed.getMonth() === month && parsed.getDate() === day;
-                                const future = new Date(year, month, day) > today;
-                                return (
-                                    <button
-                                        key={day}
-                                        type="button"
-                                        disabled={future}
-                                        onClick={() => pick(day)}
-                                        className={cn(
-                                            'grid size-8 place-items-center rounded-full text-[11px] font-semibold',
-                                            isSelected ? 'text-cream bg-[#0b0b0b]' : 'text-ink hover:bg-cream-deep',
-                                            isToday && !isSelected && 'ring-ink/30 ring-1',
-                                            future && 'text-ink/25',
-                                        )}
-                                    >
-                                        {day}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    )}
-                </div>
+        <div className="relative">
+            <input
+                type="date"
+                value={value}
+                max={max ?? new Date().toLocaleDateString('sv-SE')}
+                min="1940-01-01"
+                onChange={(e) => onChange(e.target.value)}
+                aria-label={placeholder}
+                className={cn(inputClass, 'appearance-none pr-12', !value && 'text-transparent')}
+            />
+            {!value && (
+                <span className="text-ink-soft pointer-events-none absolute inset-y-0 left-4 flex items-center text-[15px]">{placeholder}</span>
             )}
+            <CalendarDays className="text-ink-soft pointer-events-none absolute top-1/2 right-4 size-4 -translate-y-1/2" />
         </div>
     );
 }
-
 export function Checkbox({ checked, onChange, children }: { checked: boolean; onChange: (value: boolean) => void; children: ReactNode }) {
     return (
         <label className="text-ink-soft flex items-start gap-2.5 text-[11px] leading-relaxed">

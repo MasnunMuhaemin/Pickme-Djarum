@@ -33,15 +33,14 @@ class RewardCreationService
         $type = $claim->slot->prize_type;
 
         return DB::transaction(function () use ($claim, $type) {
-            if ($type === 'merch') {
+            if ($type === 'merch' || $type === 'limited') {
+                // Merchandise dan limited edition diambil peserta di warung tempat klaim, tidak diantar.
                 Gift::create([
                     'claim_id' => $claim->id,
-                    'type' => 'merchandise',
-                    'status' => 'pending_address',
+                    'type' => $type === 'merch' ? 'merchandise' : 'limited_edition',
+                    'status' => 'done',
+                    'completed_at' => now(),
                 ]);
-            } elseif ($type === 'limited') {
-                // Barang limited edition ada di plastik slot: peserta langsung memegangnya.
-                Gift::create(['claim_id' => $claim->id, 'type' => 'limited_edition', 'status' => 'done', 'completed_at' => now()]);
             } else {
                 $this->createVoucher($claim, $type, 'claim', $claim->slot->voucherType);
             }

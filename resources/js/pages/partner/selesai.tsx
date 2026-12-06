@@ -1,5 +1,6 @@
 import { OutlineButton, PrimaryButton } from '@/features/participant/components/ui';
 import { DoneBadge, PartnerPage } from '@/features/partner/partner-page';
+import { mitraUrl } from '@/lib/paths';
 
 /** Foto bukti tersimpan. */
 export default function Selesai({ code }: { code: string }) {
@@ -9,10 +10,10 @@ export default function Selesai({ code }: { code: string }) {
             hideNav
             footer={
                 <>
-                    <PrimaryButton href="/mitra" className="h-12 text-[15px] font-extrabold">
+                    <PrimaryButton href={mitraUrl()} className="h-12 text-[15px] font-extrabold">
                         Cek kode lain
                     </PrimaryButton>
-                    <OutlineButton href="/mitra/rekap" className="h-12 text-[15px] font-extrabold">
+                    <OutlineButton href={mitraUrl('/rekap')} className="h-12 text-[15px] font-extrabold">
                         Lihat rekap
                     </OutlineButton>
                 </>

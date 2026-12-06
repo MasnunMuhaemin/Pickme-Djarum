@@ -1,3 +1,4 @@
+import { participantUrl } from '@/lib/paths';
 import { router } from '@inertiajs/react';
 
 /**
@@ -40,7 +41,7 @@ function current(): string {
 }
 
 function remember(url: string): void {
-    if (!url.startsWith('/participant')) return;
+    if (!url.startsWith(participantUrl())) return;
     const stack = load();
     if (stack[stack.length - 1] !== url) {
         stack.push(url);
@@ -64,7 +65,7 @@ export function startNavHistory(): void {
 /** Kembali ke halaman peserta sebelumnya; bila tidak ada, ke `fallback`. */
 export function goBack(fallback: string): void {
     // Riwayat hanya berisi halaman peserta: halaman lain (mis. mitra) langsung ke tujuan bawaannya.
-    if (!fallback.startsWith('/participant')) {
+    if (!fallback.startsWith(participantUrl())) {
         router.visit(fallback);
         return;
     }

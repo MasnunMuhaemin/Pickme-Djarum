@@ -21,7 +21,7 @@ class AdminSeeder extends Seeder
     {
         User::updateOrCreate(
             ['email' => env('ADMIN_EMAIL', 'admin@pickme.test')],
-            ['name' => env('ADMIN_NAME', 'Admin A'), 'password' => Hash::make(env('ADMIN_PASSWORD', 'admin12345')), 'is_admin' => true, 'email_verified_at' => now()],
+            ['name' => env('ADMIN_NAME', 'Admin A'), 'password' => Hash::make(env('ADMIN_PASSWORD', 'admin12345')), 'is_admin' => true, 'role' => 'super_admin', 'email_verified_at' => now()],
         );
 
         // [nama jenis, mitra, nilai, jumlah, pemenuhan]

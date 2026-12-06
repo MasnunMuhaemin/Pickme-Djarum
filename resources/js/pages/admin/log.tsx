@@ -1,5 +1,6 @@
-import { Btn, Card, Empty, SearchInput, Table, Td, useConfirm, useServerSearch } from '@/features/admin/ui';
+import { Btn, Card, Empty, ExportButton, SearchInput, Table, Td, useConfirm, useServerSearch } from '@/features/admin/ui';
 import AdminLayout from '@/layouts/admin-layout';
+import { adminUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Link, router } from '@inertiajs/react';
 import { Download, Trash2, X } from 'lucide-react';
@@ -30,14 +31,15 @@ export default function LogAktivitas({
             message: 'Log yang dihapus tidak bisa dikembalikan. Penghapusan ini dicatat sebagai satu log baru atas nama akunmu.',
             confirmLabel: `Hapus ${selected.length} log`,
             danger: true,
-            onConfirm: () => router.post('/admin/log/hapus-massal', { ids: selected }, { preserveScroll: true, onSuccess: () => setSelected([]) }),
+            onConfirm: () =>
+                router.post(adminUrl('/log/hapus-massal'), { ids: selected }, { preserveScroll: true, onSuccess: () => setSelected([]) }),
         });
     }
     const url = (page: number, q = search) => {
         const p = new URLSearchParams();
         if (q) p.set('q', q);
         if (page > 1) p.set('page', String(page));
-        return `/admin/log${p.size ? `?${p}` : ''}`;
+        return adminUrl(`/log${p.size ? `?${p}` : ''}`);
     };
     const [q, setQ] = useServerSearch(search, (value) => {
         setSelected([]);
@@ -57,7 +59,7 @@ export default function LogAktivitas({
             ),
             confirmLabel: 'Hapus log',
             danger: true,
-            onConfirm: () => router.delete(`/admin/log/${log.id}`, { preserveScroll: true }),
+            onConfirm: () => router.delete(adminUrl(`/log/${log.id}`), { preserveScroll: true }),
         });
     }
 
@@ -65,13 +67,12 @@ export default function LogAktivitas({
         <AdminLayout active="log" title="Log aktivitas" subtitle="Bisa diekspor CSV · penghapusan log ikut tercatat">
             <Card
                 right={
-                    <a
-                        href="/admin/log/ekspor"
-                        className="bg-ink inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[11px] font-bold text-white"
-                    >
-                        <Download className="size-3.5" />
-                        Ekspor CSV
-                    </a>
+                    <ExportButton
+                        href={adminUrl(`/log/ekspor${search ? `?q=${encodeURIComponent(search)}` : ''}`)}
+                        count={pagination.total}
+                        unit="catatan"
+                        active={[search && `cari "${search}"`]}
+                    />
                 }
                 title={`${pagination.total} catatan`}
             >
@@ -80,13 +81,14 @@ export default function LogAktivitas({
                     <div className="bg-lime-soft mb-3 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-[12px]">
                         <span className="font-extrabold">{selected.length} log dipilih</span>
                         <a
-                            href={`/admin/log/ekspor?ids=${selected.join(',')}`}
+                            data-manage
+                            href={adminUrl(`/log/ekspor?ids=${selected.join(',')}`)}
                             className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-full bg-[#0b0b0b] px-3.5 text-[11px] font-bold text-white"
                         >
                             <Download className="size-3.5" />
                             Ekspor terpilih
                         </a>
-                        <Btn variant="red" className="h-8 rounded-full" onClick={askBulkDelete}>
+                        <Btn data-manage variant="red" className="h-8 rounded-full" onClick={askBulkDelete}>
                             <Trash2 className="size-3.5" />
                             Hapus terpilih
                         </Btn>
@@ -100,6 +102,7 @@ export default function LogAktivitas({
                     <Table
                         head={[
                             <input
+                                data-manage
                                 key="all"
                                 type="checkbox"
                                 checked={allOnPage}
@@ -119,6 +122,7 @@ export default function LogAktivitas({
                             <tr key={log.id} className={cn(selected.includes(log.id) && 'bg-lime-soft/50')}>
                                 <Td>
                                     <input
+                                        data-manage
                                         type="checkbox"
                                         checked={selected.includes(log.id)}
                                         onChange={() => toggle(log.id)}
@@ -126,13 +130,14 @@ export default function LogAktivitas({
                                         className="accent-lime-dark size-4 align-middle"
                                     />
                                 </Td>
-                                <Td className="text-ink/55 whitespace-nowrap">{log.at}</Td>
-                                <Td className={cn('font-bold', log.actor_type === 'system' && 'text-ink/50')}>{log.actor}</Td>
+                                <Td className="text-ink whitespace-nowrap">{log.at}</Td>
+                                <Td className={cn('font-bold', log.actor_type === 'system' && 'text-ink')}>{log.actor}</Td>
                                 <Td>{log.action}</Td>
                                 <Td>{log.subject}</Td>
-                                <Td className="text-ink/55 max-w-[260px] truncate">{log.detail}</Td>
+                                <Td className="text-ink max-w-[260px] truncate">{log.detail}</Td>
                                 <Td className="text-right">
                                     <button
+                                        data-manage
                                         type="button"
                                         onClick={() => askDelete(log)}
                                         aria-label={`Hapus log ${log.action}`}
@@ -159,7 +164,7 @@ export default function LogAktivitas({
                                 Sebelumnya
                             </Link>
                         )}
-                        <span className="text-ink/50">
+                        <span className="text-ink">
                             Halaman {pagination.current} dari {pagination.last}
                         </span>
                         {pagination.current < pagination.last && (

@@ -34,7 +34,7 @@ class RewardPresenter
             'token' => ['Token listrik', "{$value} · kode dikirim lewat WhatsApp"],
             'bensin' => ['Bensin motor', "Tunai {$value} · admin hubungi lewat WhatsApp"],
             'digital' => ['Voucher digital', 'Kode dikirim lewat WhatsApp. Tunggu maks. 1×24 jam.'],
-            default => ['Hadiah', $value],
+            default => ['Benefit', $value],
         };
         // Isi mystery gift dari CMS: nama hadiah dari admin.
         if ($voucher->mysteryPrize) {
@@ -125,10 +125,12 @@ class RewardPresenter
     {
         $isFreePack = $gift->type === 'mystery_pack';
         $isLimited = $gift->type === 'limited_edition';
-        $needsAddress = ! $isFreePack && $gift->status === 'pending_address';
+        $outlet = $gift->claim?->outlet;
 
         [$label, $tone] = match (true) {
             $isFreePack && in_array($gift->status, ['pending', 'pending_address'], true) => ['Menunggu admin', 'waiting'],
+            // Data lama yang masih menunggu alamat: sekarang diambil di warung, tidak perlu alamat.
+            $gift->status === 'pending_address' => ['Ambil di warung', 'waiting'],
             default => match ($gift->status) {
                 'pending_address' => ['Menunggu alamat', 'progress'],
                 'ready_to_ship' => ['Siap dikirim', 'waiting'],
@@ -145,39 +147,32 @@ class RewardPresenter
             'kind' => $isFreePack ? 'mystery' : 'merch',
             'title' => match (true) {
                 $isFreePack && $gift->mysteryPrize => "Mystery gift: {$gift->mysteryPrize->name}",
-                $isFreePack => 'Mystery gift: 1 bungkus gratis',
+                $isFreePack => 'Mystery gift: 1 produk gratis',
                 $isLimited => 'Limited edition',
                 default => 'Merchandise',
             },
             'description' => match (true) {
                 $gift->status === 'cancelled' => 'Klaim ditolak admin'.($gift->claim?->reject_reason ? ": {$gift->claim->reject_reason}" : ''),
                 $isFreePack => 'Ambil di titik · admin hubungi lewat WhatsApp untuk penyerahan',
-                // Limited edition dari slot papan diambil langsung; dari peringkat dikirim ke alamat.
-                $isLimited && $gift->claim_id && $gift->status === 'done' => 'Diambil langsung di papan',
-                default => 'Diantar ke alamatmu',
+                $outlet !== null => "Ambil di warung tempat kamu klaim: {$outlet->name}",
+                default => 'Ambil di warung tempat kamu klaim',
             },
             'mystery' => $isFreePack,
             'status' => $gift->status,
             'status_label' => $label,
             'tone' => $tone,
-            // Menunggu alamat: langsung ke form alamat. Selain itu ke halaman detail hadiah barang.
             'action' => match (true) {
                 $gift->status === 'cancelled' && $gift->claim => 'Lihat detail',
                 $gift->status === 'cancelled' => null,
-                $needsAddress => 'Isi alamat',
                 default => 'Lihat detail',
             },
             'href' => match (true) {
                 $gift->status === 'cancelled' && $gift->claim => route('participant.klaim.ditolak', $gift->claim->claim_code),
                 $gift->status === 'cancelled' => null,
-                $needsAddress => route('participant.alamat', $gift->id),
                 $isFreePack => route('participant.mystery-gift'),
                 default => route('participant.hadiah-barang', $gift->id),
             },
-            'follow_up' => $needsAddress ? [
-                'title' => 'Lengkapi alamat pengiriman',
-                'message' => 'Isi alamat dan area pengantaran. Hadiah baru dikirim setelah alamat diisi.',
-            ] : null,
+            'follow_up' => null,
         ];
     }
 
@@ -191,10 +186,10 @@ class RewardPresenter
         [$title, $subtitle, $display] = match ($type) {
             'voucher' => ['Voucher Kopi Grosir', 'Voucher belanja', $value],
             'token' => ['Token listrik', 'Dikirim lewat WhatsApp', $value],
-            'merch' => ['Merchandise', 'Diantar ke alamatmu', 'Barang'],
-            'limited' => ['Limited edition', 'Diambil langsung di papan', 'Barang'],
+            'merch' => ['Merchandise', 'Diambil langsung di warung', 'Barang'],
+            'limited' => ['Limited edition', 'Diambil langsung di warung', 'Barang'],
             'bensin' => ['Bensin motor', 'Tunai, admin hubungi', $value],
-            default => ['Hadiah', 'Hadiah program', $value],
+            default => ['Benefit', 'Benefit program', $value],
         };
 
         return [

@@ -14,7 +14,6 @@ use App\Services\DeviceService;
 use App\Support\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Inertia\Inertia;
@@ -45,13 +44,13 @@ class ParticipantAuthController extends Controller
         if ($request->session()->get('claim_outlet')) {
             return Inertia::render('participant/scan', [
                 'modal' => $modal,
-                'areas' => Area::orderBy('name')->get(['id', 'name']),
+                'areas' => Area::where('active', true)->orderBy('name')->get(['id', 'name']),
             ]);
         }
 
         return Inertia::render('participant/home', [
             'modal' => $modal,
-            'areas' => Area::orderBy('name')->get(['id', 'name']),
+            'areas' => Area::where('active', true)->orderBy('name')->get(['id', 'name']),
             'prizes' => HomeController::guestPrizes(),
         ]);
     }
@@ -99,8 +98,6 @@ class ParticipantAuthController extends Controller
             'fingerprint' => $fingerprint !== '' ? $fingerprint : null,
             'birth_date' => $data['birth_date'],
             'area_id' => $data['area_id'],
-            'travel_band' => $data['travel_band'],
-            ...self::kosLocation($data),
             'pin_hash' => Hash::make($data['pin']),
             'registered_at' => now(),
         ]);
@@ -168,27 +165,5 @@ class ParticipantAuthController extends Controller
         $request->session()->regenerate();
 
         return to_route('participant.home');
-    }
-
-    /**
-     * Lokasi kos dari GPS peserta. Data dari browser tidak dipercaya: harus angka, di dalam kotak wilayah, dan
-     * akurasinya cukup. Bila tidak valid, peserta tetap terdaftar tanpa lokasi.
-     *
-     * @return array{kos_lat: ?float, kos_lng: ?float, lokasi_akurasi_m: ?int, izin_lokasi_at: ?Carbon}
-     */
-    public static function kosLocation(array $data): array
-    {
-        $none = ['kos_lat' => null, 'kos_lng' => null, 'lokasi_akurasi_m' => null, 'izin_lokasi_at' => null];
-        $lat = filter_var($data['kos_lat'] ?? null, FILTER_VALIDATE_FLOAT);
-        $lng = filter_var($data['kos_lng'] ?? null, FILTER_VALIDATE_FLOAT);
-        $acc = filter_var($data['akurasi'] ?? null, FILTER_VALIDATE_INT);
-        $box = config('participant.kos_bounds');
-        $valid = $lat !== false && $lng !== false && $acc !== false
-            && $lat > $box['lat_min'] && $lat < $box['lat_max'] && $lng > $box['lng_min'] && $lng < $box['lng_max']
-            && $acc >= 0 && $acc <= (int) config('participant.kos_max_accuracy_m');
-
-        return $valid
-            ? ['kos_lat' => round($lat, 6), 'kos_lng' => round($lng, 6), 'lokasi_akurasi_m' => $acc, 'izin_lokasi_at' => now()]
-            : $none;
     }
 }

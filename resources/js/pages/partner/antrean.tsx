@@ -1,5 +1,6 @@
 import { NoticeSheet } from '@/features/participant/components/ui';
 import { Eyebrow, PartnerPage } from '@/features/partner/partner-page';
+import { mitraUrl } from '@/lib/paths';
 import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
@@ -16,7 +17,7 @@ export default function Antrean({ items, maxFailures = 3 }: { items: Item[]; max
 
     function act(item: Item, action: 'selesai' | 'nomor-salah') {
         router.post(
-            `/mitra/antrean/${item.id}/${action}`,
+            mitraUrl(`/antrean/${item.id}/${action}`),
             {},
             { preserveScroll: true, onStart: () => setBusy(item.id), onFinish: () => setBusy(null) },
         );

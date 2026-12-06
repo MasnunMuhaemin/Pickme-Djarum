@@ -14,12 +14,18 @@ class AdminQueues
     /** Barang yang dikirim admin ke alamat peserta (tab Merch dan LE). */
     public const GIFT_TYPES = ['merchandise', 'limited_edition'];
 
-    /** Pulsa/kuota (voucher mitra kuota atau mystery gift top up): nomor sudah diisi, admin yang mengisi. */
-    public static function topups(): Builder
+    /** Semua voucher pulsa/kuota (voucher mitra kuota atau mystery gift top up), apa pun statusnya. */
+    public static function allTopups(): Builder
     {
-        return Voucher::query()->where('type', 'voucher')->where('status', 'pending_process')
+        return Voucher::query()->where('type', 'voucher')
             ->where(fn (Builder $q) => $q->whereHas('voucherType', fn ($t) => $t->where('fulfillment', 'kuota'))
                 ->orWhereHas('mysteryPrize', fn ($m) => $m->where('fulfillment', 'topup')));
+    }
+
+    /** Pulsa/kuota yang nomornya sudah diisi dan menunggu admin mengisi. */
+    public static function topups(): Builder
+    {
+        return self::allTopups()->where('status', 'pending_process');
     }
 
     /** A3 token listrik: nomor tujuan sudah diisi peserta, menunggu diproses ke agregator. */

@@ -31,6 +31,12 @@ class Participant extends Model
         return $this->hasMany(Consent::class);
     }
 
+    /** Batas klaim harian yang berlaku; 0 = tanpa batas (saklar mati atau angka 0). */
+    public static function dailyClaimLimit(): int
+    {
+        return config('participant.daily_claim_limit_enabled') ? (int) config('participant.daily_claim_limit') : 0;
+    }
+
     /** Jumlah klaim hari ini yang dihitung untuk batas harian (klaim ditolak tidak dihitung). */
     public static function claimsTodayOf(int $id): int
     {

@@ -8,6 +8,7 @@ use App\Models\Setting;
 use App\Models\Slot;
 use App\Support\ActivityLogger;
 use App\Support\RewardPresenter;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -35,7 +36,7 @@ class BoardController extends Controller
         ActivityLogger::log('board.printed', 'outlet', $outlet->id, ['code' => $outlet->code], $request->user());
 
         return Inertia::render('admin/cetak-papan', [
-            'outlet' => ['code' => $outlet->code, 'name' => $outlet->name, 'area' => $outlet->area?->name, 'qr' => url($outlet->code)],
+            'outlet' => ['code' => $outlet->code, 'name' => $outlet->name, 'area' => $outlet->area?->name, 'qr' => route('qr.outlet', $outlet->code)],
             'slots' => $slots->map(fn (Slot $s) => [
                 'position' => $s->position,
                 'code' => $s->code,
@@ -93,11 +94,12 @@ class BoardController extends Controller
         $code = strtoupper((string) $request->query('titik'));
         $outlets = Outlet::with('board.slots.voucherType')->when($code, fn ($q) => $q->where('code', $code))->orderBy('code')->get();
         Setting::put('voucher_export_at', now()->format('d/m/Y H:i'));
+        abort_unless($request->user()->canExport(), 403);
         ActivityLogger::log('voucher.codes_exported', 'outlet', null, ['titik' => $code ?: 'semua'], $request->user());
 
         return response()->streamDownload(function () use ($outlets) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Titik', 'Nama warung', 'Hadiah', 'Kode unik', 'Isi papan']);
+            fputcsv($out, ['Titik', 'Nama warung', 'Benefit', 'Kode unik', 'Isi papan']);
             foreach ($outlets as $o) {
                 foreach ($o->board?->slots->sortBy('position') ?? [] as $slot) {
                     fputcsv($out, [$o->code, $o->name, $slot->position, $slot->code, $this->prizeLabel($slot)]);
@@ -105,6 +107,27 @@ class BoardController extends Controller
             }
             fclose($out);
         }, 'kode-unik-'.($code ?: 'semua').'.csv', ['Content-Type' => 'text/csv']);
+    }
+
+    /**
+     * Kode unik untuk export gambar voucher (kode di kotak putih desain KODE UNIK). Gambar dan ZIP dibuat di browser;
+     * server mengirim kode per papan. Satu papan (?titik=W07) atau semua papan. Dibatasi dan dicatat seperti export.
+     */
+    public function codeImages(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->canExport(), 403);
+        $code = strtoupper((string) $request->query('titik'));
+        $outlets = Outlet::with('board.slots')->whereNull('archived_at')->when($code, fn ($q) => $q->where('code', $code))->orderBy('code')->get();
+        abort_if($outlets->isEmpty(), 404);
+        Setting::put('voucher_export_at', now()->format('d/m/Y H:i'));
+        ActivityLogger::log('voucher.codes_exported', 'outlet', null, ['titik' => $code ?: 'semua', 'format' => 'gambar'], $request->user());
+
+        return response()->json([
+            'outlets' => $outlets->map(fn (Outlet $o) => [
+                'code' => $o->code,
+                'slots' => ($o->board?->slots ?? collect())->sortBy('position')->values()->map(fn (Slot $s) => ['position' => $s->position, 'code' => $s->code]),
+            ])->filter(fn ($o) => $o['slots']->isNotEmpty())->values(),
+        ]);
     }
 
     /** Panduan pasang (desain): urutan A1 sampai E5, slot berikutnya yang dipasang, dan daftar barang papan. */
@@ -125,6 +148,26 @@ class BoardController extends Controller
             'items' => $slots->groupBy(fn (Slot $s) => self::kind($s->prize_type) !== 'voucher' ? self::PRIZE_LABELS[$s->prize_type] : ($s->voucherType?->name ?? 'Voucher'))
                 ->map(fn ($g, $label) => ['label' => $label, 'count' => $g->count()])->values(),
         ]);
+    }
+
+    /**
+     * Tandai semua kotak terpasang (atau batalkan) sekaligus: satu warung lewat {outlet}, atau semua warung aktif.
+     * Kotak terpasang tidak ikut dibagikan ulang saat jenis voucher baru dibagikan ke papan.
+     */
+    public function markAllInstalled(Request $request, ?Outlet $outlet = null): RedirectResponse
+    {
+        $installed = $request->validate(['installed' => ['required', 'boolean']])['installed'];
+        $slots = Slot::query()->when(
+            $outlet,
+            fn ($q) => $q->whereHas('board', fn ($b) => $b->where('outlet_id', $outlet->id)),
+            fn ($q) => $q->whereHas('board.outlet', fn ($o) => $o->whereNull('archived_at')),
+        );
+        $count = (clone $slots)->when($installed, fn ($q) => $q->whereNull('installed_at'), fn ($q) => $q->whereNotNull('installed_at'))
+            ->update(['installed_at' => $installed ? now() : null]);
+        ActivityLogger::log('slot.installed_all', 'outlet', $outlet?->id, ['installed' => (bool) $installed, 'slots' => $count, 'titik' => $outlet?->code ?? 'semua'], $request->user());
+        $where = $outlet ? "board {$outlet->code}" : 'semua board';
+
+        return back()->with('status', $installed ? "{$count} kotak di {$where} ditandai terpasang." : "Tanda terpasang {$count} kotak di {$where} dibatalkan.");
     }
 
     /** Tandai slot berikutnya terpasang (atau batalkan tanda pada slot tertentu). */
@@ -166,7 +209,7 @@ class BoardController extends Controller
             'used' => $group->where('status', 'used')->count(),
             'left' => $group->where('status', '!=', 'used')->count(),
             'detail' => $key !== 'voucher'
-                ? 'Ambil di papan'
+                ? 'Ambil di board'
                 : $group->groupBy(fn (Slot $s) => match (true) {
                     $s->prize_type === 'token' => 'token',
                     $s->prize_type === 'bensin' => 'bensin',
@@ -246,7 +289,7 @@ class BoardController extends Controller
                 'name' => $selected->name,
                 'area' => $selected->area?->name,
                 'active' => $selected->status === 'active',
-                'qr' => url($selected->code),
+                'qr' => route('qr.outlet', $selected->code),
                 'slots' => $slots->map(fn (Slot $s) => [
                     'position' => $s->position,
                     'status' => $s->status,
@@ -255,6 +298,8 @@ class BoardController extends Controller
                     'kind' => self::kind($s->prize_type),
                     'prize' => $this->prizeLabel($s),
                     'by' => $s->claim?->participant?->name ?? $s->holder?->name,
+                    'claim_id' => $s->claim?->id,
+                    'participant_id' => $s->claim?->participant_id,
                     'voucher_code' => $s->claim?->voucher?->code ?? $s->voucher_code,
                     'claimed' => (bool) $s->claim?->voucher,
                     // Label status sama dengan yang dilihat peserta di Hadiahku.

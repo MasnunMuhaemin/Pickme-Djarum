@@ -1,4 +1,5 @@
 import { Btn, FieldError, Hint, Modal, MultiSelect, Opt, Req, RequiredNote, SelectInput, TextInput } from '@/features/admin/ui';
+import { adminUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { useForm } from '@inertiajs/react';
 import { AlertTriangle, Check, ExternalLink, Store } from 'lucide-react';
@@ -64,14 +65,14 @@ export function OutletDialog({
 
     function save() {
         const opts = { preserveScroll: true, onSuccess: onClose };
-        if (outlet) form.put(`/admin/master-data/titik/${outlet.id}`, opts);
-        else form.post('/admin/master-data/titik', opts);
+        if (outlet) form.put(adminUrl(`/master-data/titik/${outlet.id}`), opts);
+        else form.post(adminUrl('/master-data/titik'), opts);
     }
 
     return (
         <Modal open onClose={onClose}>
             <h3 className="pr-8 text-[15px] font-extrabold">{outlet ? `Ubah warung ${outlet.code}` : 'Tambah warung'}</h3>
-            {!outlet && <p className="text-ink/55 mt-1 text-[12px]">Warung baru otomatis mendapat alamat QR dan 25 hadiah A1 sampai E5.</p>}
+            {!outlet && <p className="text-ink mt-1 text-[12px]">Warung baru otomatis mendapat alamat QR dan 25 kotak A1 sampai E5.</p>}
             <RequiredNote />
             <div className="mt-3 space-y-3">
                 {!outlet && (
@@ -92,7 +93,7 @@ export function OutletDialog({
                     Nama warung
                     <Req />
                     <TextInput value={form.data.name} onChange={(e) => form.setData('name', e.target.value)} className="mt-1" />
-                    <Hint>Nama yang tampil di halaman peserta, mis. Warung Djarum.</Hint>
+                    <Hint>Nama yang tampil di halaman peserta, mis. Warung Bu Sri.</Hint>
                     <FieldError message={form.errors.name} />
                 </label>
                 <label className="block text-[11px] font-bold">
@@ -132,7 +133,7 @@ export function OutletDialog({
                     <FieldError message={form.errors.area_ids} />
                 </div>
                 <div className="text-[11px] font-bold">
-                    Jenis voucher di papan warung ini
+                    Jenis voucher di board warung ini
                     <Opt />
                     <MultiSelect
                         value={form.data.voucher_type_ids}
@@ -141,8 +142,8 @@ export function OutletDialog({
                         options={voucherTypes.map((t) => ({ value: t.id, label: t.name }))}
                         className="mt-1"
                     />
-                    <span className="text-ink/55 mt-1 block font-normal">
-                        Kosongkan untuk memakai semua jenis. Jenis hadiah yang tidak dipilih (mis. tidak memilih token) tetap memakai semua jenisnya.
+                    <span className="text-ink mt-1 block font-normal">
+                        Kosongkan untuk memakai semua jenis. Jenis benefit yang tidak dipilih (mis. tidak memilih token) tetap memakai semua jenisnya.
                     </span>
                     <FieldError message={form.errors.voucher_type_ids} />
                 </div>
@@ -150,7 +151,7 @@ export function OutletDialog({
 
             {confirming && (
                 <p className="mt-3 rounded-lg bg-[#fff3a3]/60 px-3 py-2 text-[12px]">
-                    Pilihan voucher berubah. Hadiah papan {outlet?.code} yang masih kosong akan diisi ulang sesuai pilihan baru; hadiah yang sudah
+                    Pilihan voucher berubah. Kotak board {outlet?.code} yang masih kosong akan diisi ulang sesuai pilihan baru; kotak yang sudah
                     diambil peserta tidak berubah. Simpan?
                 </p>
             )}
@@ -171,7 +172,7 @@ export function OutletDialog({
 }
 
 export function AddArea({ onClose }: { onClose: () => void }) {
-    const form = useForm({ name: '', delivery: false, location: '' });
+    const form = useForm({ name: '', delivery: false, lat: '', lng: '', radius: '' });
     return (
         <Modal open onClose={onClose}>
             <h3 className="pr-8 text-[15px] font-extrabold">Tambah area</h3>
@@ -196,57 +197,122 @@ export function AddArea({ onClose }: { onClose: () => void }) {
                         onChange={(e) => form.setData('delivery', e.target.checked)}
                         className="accent-ink size-4"
                     />
-                    Area antar hadiah barang
+                    Area antar barang
                 </label>
-                <Hint>Centang bila hadiah barang (merchandise) boleh diantar ke alamat di area ini.</Hint>
+                <Hint>Centang bila barang (merchandise) boleh diantar ke alamat di area ini.</Hint>
+                <div className="grid grid-cols-2 gap-3">
+                    <label className="block text-[11px] font-bold">
+                        Latitude
+                        <TextInput
+                            inputMode="decimal"
+                            value={form.data.lat}
+                            onChange={(e) => form.setData('lat', e.target.value.replace(',', '.'))}
+                            placeholder="-6.9755"
+                            className="mt-1"
+                        />
+                        <FieldError message={form.errors.lat} />
+                    </label>
+                    <label className="block text-[11px] font-bold">
+                        Longitude
+                        <TextInput
+                            inputMode="decimal"
+                            value={form.data.lng}
+                            onChange={(e) => form.setData('lng', e.target.value.replace(',', '.'))}
+                            placeholder="107.6262"
+                            className="mt-1"
+                        />
+                        <FieldError message={form.errors.lng} />
+                    </label>
+                </div>
                 <label className="block text-[11px] font-bold">
-                    Titik peta
+                    Radius (meter)
                     <TextInput
-                        value={form.data.location}
-                        onChange={(e) => form.setData('location', e.target.value)}
-                        placeholder="-6.9755, 107.6262"
+                        inputMode="numeric"
+                        value={form.data.radius}
+                        onChange={(e) => form.setData('radius', e.target.value.replace(/\D/g, ''))}
+                        placeholder="500"
                         className="mt-1"
                     />
                     <Hint>
-                        Titik tengah area kos untuk pin area di Peta CMS. Di Google Maps: tekan lama titiknya, salin koordinat, tempel di sini.
+                        Titik tengah dan besar lingkaran area kos di Peta CMS (tab Sebaran peserta). Di Google Maps: tekan lama titiknya, angka
+                        pertama latitude, angka kedua longitude.
                     </Hint>
-                    <FieldError message={form.errors.location} />
+                    <FieldError message={form.errors.radius} />
                 </label>
             </div>
             <Actions
                 onClose={onClose}
                 disabled={!form.data.name.trim() || form.processing}
-                onSave={() => form.post('/admin/master-data/area', { preserveScroll: true, onSuccess: onClose })}
+                onSave={() => form.post(adminUrl('/master-data/area'), { preserveScroll: true, onSuccess: onClose })}
             />
         </Modal>
     );
 }
 
-/** Atur titik tengah area kos (pin area di CMS Peta). */
-export function AreaPointDialog({ area, onClose }: { area: { id: number; name: string; location: string }; onClose: () => void }) {
-    const form = useForm({ location: area.location });
+/** Atur titik tengah dan radius area kos (lingkaran area di CMS Peta). */
+export function AreaPointDialog({
+    area,
+    onClose,
+}: {
+    area: { id: number; name: string; lat: string; lng: string; radius: string };
+    onClose: () => void;
+}) {
+    const form = useForm({ name: area.name, lat: area.lat, lng: area.lng, radius: area.radius });
     return (
         <Modal open onClose={onClose}>
-            <h3 className="pr-8 text-[15px] font-extrabold">Titik area {area.name}</h3>
+            <h3 className="pr-8 text-[15px] font-extrabold">Ubah area {area.name}</h3>
+            <RequiredNote />
             <div className="mt-3 space-y-3">
                 <label className="block text-[11px] font-bold">
-                    Titik peta
+                    Nama area
+                    <Req />
+                    <TextInput value={form.data.name} onChange={(e) => form.setData('name', e.target.value)} className="mt-1" />
+                    <FieldError message={form.errors.name} />
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                    <label className="block text-[11px] font-bold">
+                        Latitude
+                        <TextInput
+                            inputMode="decimal"
+                            value={form.data.lat}
+                            onChange={(e) => form.setData('lat', e.target.value.replace(',', '.'))}
+                            placeholder="-6.9755"
+                            className="mt-1"
+                        />
+                        <FieldError message={form.errors.lat} />
+                    </label>
+                    <label className="block text-[11px] font-bold">
+                        Longitude
+                        <TextInput
+                            inputMode="decimal"
+                            value={form.data.lng}
+                            onChange={(e) => form.setData('lng', e.target.value.replace(',', '.'))}
+                            placeholder="107.6262"
+                            className="mt-1"
+                        />
+                        <FieldError message={form.errors.lng} />
+                    </label>
+                </div>
+                <label className="block text-[11px] font-bold">
+                    Radius (meter)
                     <TextInput
-                        value={form.data.location}
-                        onChange={(e) => form.setData('location', e.target.value)}
-                        placeholder="-6.9755, 107.6262"
+                        inputMode="numeric"
+                        value={form.data.radius}
+                        onChange={(e) => form.setData('radius', e.target.value.replace(/\D/g, ''))}
+                        placeholder="500"
                         className="mt-1"
                     />
                     <Hint>
-                        Titik tengah area kos untuk pin area di Peta CMS. Di Google Maps: tekan lama titiknya, salin koordinat, tempel di sini.
+                        Titik tengah dan besar lingkaran area kos di Peta CMS (tab Sebaran peserta). Di Google Maps: tekan lama titiknya, angka
+                        pertama latitude, angka kedua longitude.
                     </Hint>
-                    <FieldError message={form.errors.location} />
+                    <FieldError message={form.errors.radius} />
                 </label>
             </div>
             <Actions
                 onClose={onClose}
-                disabled={form.processing}
-                onSave={() => form.post(`/admin/master-data/area/${area.id}/titik`, { preserveScroll: true, onSuccess: onClose })}
+                disabled={!form.data.name.trim() || form.processing}
+                onSave={() => form.put(adminUrl(`/master-data/area/${area.id}`), { preserveScroll: true, onSuccess: onClose })}
             />
         </Modal>
     );
@@ -298,8 +364,8 @@ export function PartnerDialog({
 
     function save() {
         const opts = { preserveScroll: true, onSuccess: onClose };
-        if (partner) form.put(`/admin/mitra/${partner.id}`, opts);
-        else form.post('/admin/mitra', opts);
+        if (partner) form.put(adminUrl(`/mitra/${partner.id}`), opts);
+        else form.post(adminUrl('/mitra'), opts);
     }
 
     return (
@@ -310,10 +376,10 @@ export function PartnerDialog({
                 </span>
                 <div>
                     <h3 className="text-[16px] font-extrabold">{title}</h3>
-                    {partner && <p className="text-ink/50 text-[11px]">{PARTNER_TYPE_LABEL[partner.kind]}</p>}
+                    {partner && <p className="text-ink text-[11px]">{PARTNER_TYPE_LABEL[partner.kind]}</p>}
                 </div>
             </div>
-            <p className={cn('text-ink/55 mt-2 text-[12px]', editMitra && 'hidden')}>
+            <p className={cn('text-ink mt-2 text-[12px]', editMitra && 'hidden')}>
                 {isOutlet
                     ? 'Akun PIN untuk warung titik menukar voucher warung dan galon. Satu akun per warung.'
                     : 'Usaha penerima voucher. Jenis vouchernya diatur di menu Jenis voucher, lalu dipilih per warung di menu Warung.'}
@@ -436,10 +502,10 @@ export function PartnerDialog({
                                 voucher peserta.
                             </p>
                         )}
-                        <p className="text-ink/45 text-[11px]">Perubahan tercatat di log aktivitas.</p>
+                        <p className="text-ink text-[11px]">Perubahan tercatat di log aktivitas.</p>
                     </>
                 )}
-                {!partner && <p className="text-ink/55 text-[11px]">PIN 4 angka dibuat otomatis dan ditampilkan sekali setelah disimpan.</p>}
+                {!partner && <p className="text-ink text-[11px]">PIN 4 angka dibuat otomatis dan ditampilkan sekali setelah disimpan.</p>}
             </div>
             {editMitra ? (
                 <div className="mt-4 grid grid-cols-[1fr_2fr] gap-2">

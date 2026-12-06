@@ -1,6 +1,7 @@
 import { NoticeSheet } from '@/features/participant/components/ui';
+import { participantUrl } from '@/lib/paths';
 import { Head, Link, useForm } from '@inertiajs/react';
-import { Check, Copy, Eye, EyeOff } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 
 type Slot = { code: string | null; position: string };
@@ -9,9 +10,6 @@ type BoardSlot = { position: string; status: string };
 
 export default function Slot({ claim, board = [] }: { claim?: Claim; board?: BoardSlot[] }) {
     const position = claim?.slot?.position ?? '';
-    const slotCode = claim?.slot?.code ?? '';
-    const [revealed, setRevealed] = useState(false);
-    const [copied, setCopied] = useState(false);
     const [chars, setChars] = useState(['', '', '', '', '', '']);
     const refs = useRef<(HTMLInputElement | null)[]>([]);
     const form = useForm({ code: '' });
@@ -35,27 +33,7 @@ export default function Slot({ claim, board = [] }: { claim?: Claim; board?: Boa
     function submit(e: FormEvent) {
         e.preventDefault();
         form.setData('code', chars.join('').replace(/ /g, ''));
-        form.post('/participant/slot', { preserveScroll: true });
-    }
-
-    /** "Salin" langsung mengisi 6 kotak kode (dan menyalin ke clipboard bila browser mengizinkan). */
-    async function copyCode() {
-        const clean = slotCode
-            .toUpperCase()
-            .replace(/[^A-Z0-9]/g, '')
-            .slice(0, 6);
-        setChars(Array.from({ length: 6 }, (_, i) => clean[i] ?? ''));
-        form.setData('code', clean);
-        form.clearErrors('code');
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-        refs.current[Math.min(clean.length, 5)]?.blur();
-
-        try {
-            await navigator.clipboard.writeText(slotCode);
-        } catch {
-            // Clipboard bisa ditolak browser; kotak kode tetap sudah terisi.
-        }
+        form.post(participantUrl('/slot'), { preserveScroll: true });
     }
 
     const error = form.errors.code;
@@ -75,10 +53,10 @@ export default function Slot({ claim, board = [] }: { claim?: Claim; board?: Boa
 
     return (
         <div className="bg-cream text-ink min-h-dvh">
-            <Head title="Ambil hadiah" />
+            <Head title="Ambil benefit" />
             <div className="mx-auto flex min-h-dvh w-full max-w-[430px] flex-col md:max-w-[720px]">
                 <header className="lime-hero px-6 pt-8 pb-14">
-                    <h1 className="text-[34px] leading-none font-extrabold tracking-tight text-[#0b0b0b]">Ambil hadiah</h1>
+                    <h1 className="text-[34px] leading-none font-extrabold tracking-tight text-[#0b0b0b]">Ambil benefit</h1>
                 </header>
 
                 <main className="bg-cream relative -mt-7 flex flex-1 flex-col rounded-t-[28px] px-5 pt-5 pb-8">
@@ -124,7 +102,7 @@ export default function Slot({ claim, board = [] }: { claim?: Claim; board?: Boa
                                                 {selected ? (
                                                     <span className="text-center leading-none">
                                                         <span className="block text-[13px]">{slotPosition}</span>
-                                                        <span className="mt-0.5 block text-[7px] tracking-[0.12em]">HADIAH KAMU</span>
+                                                        <span className="mt-0.5 block text-[7px] tracking-[0.12em]">BENEFIT KAMU</span>
                                                     </span>
                                                 ) : (
                                                     slotPosition
@@ -136,43 +114,9 @@ export default function Slot({ claim, board = [] }: { claim?: Claim; board?: Boa
                             ))}
                         </div>
                         <p className="text-ink mt-4 text-[12px] leading-relaxed">
-                            Ambil hadiah {position} di papan warung, lalu masukkan kode 6 karakter yang tercetak di baliknya.
+                            Ambil kartu di kotak {position} di warung, gosok kolom kodenya, lalu masukkan 6 karakter yang muncul.
                         </p>
                     </div>
-
-                    {slotCode && (
-                        <div className="border-ink/25 mt-5 rounded-2xl border border-dashed p-3">
-                            <div className="flex items-center justify-between">
-                                <p className="text-ink-soft text-[9px] font-bold tracking-widest uppercase">Kode hadiah</p>
-                                <button
-                                    type="button"
-                                    onClick={() => setRevealed(!revealed)}
-                                    className="text-ink flex items-center gap-1 text-[10px] font-bold"
-                                >
-                                    {revealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-                                    {revealed ? 'Sembunyikan' : 'Lihat kode'}
-                                </button>
-                            </div>
-                            {revealed ? (
-                                <div className="mt-2 flex items-center justify-between gap-2">
-                                    <span className="font-mono text-2xl font-extrabold tracking-[0.25em]">{slotCode}</span>
-                                    <button
-                                        type="button"
-                                        onClick={copyCode}
-                                        className="text-cream flex items-center gap-1 rounded-full bg-[#0b0b0b] px-3 py-1.5 text-[10px] font-bold"
-                                    >
-                                        {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
-                                        {copied ? 'Tersalin' : 'Salin'}
-                                    </button>
-                                </div>
-                            ) : (
-                                <p className="text-ink-soft mt-2 text-[11px]">Ketuk "Lihat kode" untuk reveal kode hadiahmu.</p>
-                            )}
-                            <p className="text-ink-soft mt-2 text-[10px] leading-relaxed">
-                                Kode ini tercetak di balik hadiah fisik {position}. Salin ke kolom di bawah untuk memeriksa.
-                            </p>
-                        </div>
-                    )}
 
                     <form onSubmit={submit} className="mt-5">
                         <p className="text-[13px] font-extrabold">Masukkan kode</p>
@@ -194,7 +138,7 @@ export default function Slot({ claim, board = [] }: { claim?: Claim; board?: Boa
                             ))}
                         </div>
                         <p className="text-ink-soft mt-2 text-[10px] leading-relaxed">
-                            Kode 6 karakter di balik hadiah. Huruf besar otomatis, spasi dan strip diabaikan.
+                            Kode 6 karakter dari kolom gosok di kartu. Huruf besar otomatis, spasi dan strip diabaikan.
                         </p>
 
                         <button
@@ -207,8 +151,8 @@ export default function Slot({ claim, board = [] }: { claim?: Claim; board?: Boa
                     </form>
 
                     {!claim && (
-                        <Link href="/participant/scan" className="text-ink mt-4 block text-center text-[11px] font-semibold underline">
-                            Scan QR dan foto bungkus dulu
+                        <Link href={participantUrl('/scan')} className="text-ink mt-4 block text-center text-[11px] font-semibold underline">
+                            Scan QR dan foto produk dulu
                         </Link>
                     )}
                 </main>

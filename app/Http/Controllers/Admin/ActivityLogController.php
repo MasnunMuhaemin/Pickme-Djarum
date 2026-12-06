@@ -13,6 +13,8 @@ use App\Models\User;
 use App\Models\Voucher;
 use App\Support\ActivityLogger;
 use App\Support\ClaimFlags;
+use App\Support\ExportGuard;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -32,17 +34,17 @@ class ActivityLogController extends Controller
         'claim.decision_undone' => 'Mengurungkan keputusan klaim',
         'claim.approved' => 'Klaim disetujui otomatis',
         'claim.queued' => 'Klaim masuk antrean foto',
-        'claim.code_rejected' => 'Kode hadiah ditolak',
-        'slot.assigned' => 'Hadiah disarankan ke peserta',
-        'reward.created' => 'Hadiah dibuat',
+        'claim.code_rejected' => 'Kode unik ditolak',
+        'slot.assigned' => 'Kotak disarankan ke peserta',
+        'reward.created' => 'Benefit dibuat',
         'mystery.voucher' => 'Mystery gift: voucher',
-        'mystery.free_pack' => 'Mystery gift: bungkus gratis',
+        'mystery.free_pack' => 'Mystery gift: produk gratis',
         'token.sent' => 'Menandai token listrik berhasil',
         'token.failed' => 'Menandai token listrik gagal',
         'fuel.contacted' => 'Menghubungi peserta untuk bensin tunai',
         'fuel.handed_over' => 'Menyerahkan bensin tunai',
-        'gift.shipped' => 'Mengirim hadiah barang',
-        'gift.completed' => 'Hadiah barang selesai',
+        'gift.shipped' => 'Mengirim barang',
+        'gift.completed' => 'Pengiriman barang selesai',
         'gift.address_saved' => 'Mengisi alamat pengiriman',
         'voucher.destination_saved' => 'Mengisi nomor tujuan',
         'voucher.sent_whatsapp' => 'Mengirim voucher lewat WhatsApp',
@@ -51,6 +53,9 @@ class ActivityLogController extends Controller
         'outlet.paused' => 'Menjeda titik',
         'outlet.resumed' => 'Melanjutkan titik',
         'settings.updated' => 'Mengubah parameter',
+        'settings.open_prizes' => 'Mengubah benefit yang bisa didapat peserta',
+        'settings.wa_templates' => 'Mengubah teks pesan WhatsApp',
+        'settings.contacts' => 'Mengubah kontak WhatsApp',
         'ranking.closed' => 'Menutup peringkat',
         'partner.created' => 'Menambah mitra',
         'partner.pin_reset' => 'Mereset PIN mitra',
@@ -69,9 +74,19 @@ class ActivityLogController extends Controller
         'participant.login_locked' => 'Login dikunci sementara',
         'student_confirmation' => 'Menjawab status mahasiswa',
         'consent.accepted' => 'Menyetujui syarat dan privasi',
-        'board.printed' => 'Mencetak lembar papan (kode hadiah)',
+        'board.printed' => 'Mencetak lembar board (kode unik)',
         'device.flagged' => 'Perangkat ditandai',
         'log.deleted' => 'Menghapus log aktivitas',
+        'data.exported' => 'Mengekspor data',
+        'pack.generated' => 'Membuat QR produk',
+        'pack.printed' => 'Mencetak QR produk',
+        'generator.distribute' => 'Membagikan jenis voucher ke board',
+        'generator.move' => 'Memindahkan kotak antarjenis voucher',
+        'slot.installed_all' => 'Menandai semua kotak board terpasang',
+        'pack.moved' => 'Memindahkan QR produk ke warung lain',
+        'pack.deleted' => 'Menghapus QR produk',
+        'pack.required_toggled' => 'Mengubah wajib scan QR produk di warung',
+        'pack.total_changed' => 'Mengubah jumlah QR produk warung',
         'log.bulk_deleted' => 'Menghapus log aktivitas (massal)',
         'claim.photo_deleted' => 'Menghapus foto klaim',
         'admin.created' => 'Menambah admin',
@@ -88,23 +103,7 @@ class ActivityLogController extends Controller
     public function index(Request $request): Response
     {
         $q = trim((string) $request->query('q'));
-        $logs = ActivityLog::query()
-            ->when($q, function ($query) use ($q) {
-                // Cari di nama aksi (bahasa Indonesia), pelaku, peserta, kode klaim, dan detail log.
-                $like = '%'.$q.'%';
-                $actions = collect(self::ACTIONS)->filter(fn ($label) => str_contains(mb_strtolower($label), mb_strtolower($q)))->keys();
-                $admins = User::where('name', 'like', $like)->pluck('id');
-                $digits = preg_replace('/\D/', '', $q);
-                $people = Participant::where('name', 'like', $like)->when($digits, fn ($p) => $p->orWhere('whatsapp', 'like', "%{$digits}%"))->pluck('id');
-                $claims = Claim::where('claim_code', 'like', $like)->pluck('id');
-                $query->where(fn ($w) => $w->whereIn('action', $actions)
-                    ->orWhere('action', 'like', $like)
-                    ->orWhere('metadata', 'like', $like)
-                    ->orWhere(fn ($x) => $x->where('actor_type', 'admin')->whereIn('actor_id', $admins))
-                    ->orWhere(fn ($x) => $x->where('actor_type', 'participant')->whereIn('actor_id', $people))
-                    ->orWhere(fn ($x) => $x->where('subject_type', 'participant')->whereIn('subject_id', $people))
-                    ->orWhere(fn ($x) => $x->where('subject_type', 'claim')->whereIn('subject_id', $claims)));
-            })
+        $logs = $this->searched($q)
             ->latest()
             ->paginate(50)
             ->withQueryString();
@@ -146,14 +145,39 @@ class ActivityLogController extends Controller
     }
 
     /** Ekspor CSV: semua log, atau hanya log terpilih bila ?ids=1,2,3 dikirim (bulk action). */
+    /** Log sesuai kata pencarian; dipakai halaman dan export supaya CSV sama dengan yang terlihat. */
+    private function searched(string $q): Builder
+    {
+        return ActivityLog::query()
+            ->when($q, function ($query) use ($q) {
+                // Cari di nama aksi (bahasa Indonesia), pelaku, peserta, kode klaim, dan detail log.
+                $like = '%'.$q.'%';
+                $actions = collect(self::ACTIONS)->filter(fn ($label) => str_contains(mb_strtolower($label), mb_strtolower($q)))->keys();
+                $admins = User::where('name', 'like', $like)->pluck('id');
+                $digits = preg_replace('/\D/', '', $q);
+                $people = Participant::where('name', 'like', $like)->when($digits, fn ($p) => $p->orWhere('whatsapp', 'like', "%{$digits}%"))->pluck('id');
+                $claims = Claim::where('claim_code', 'like', $like)->pluck('id');
+                $query->where(fn ($w) => $w->whereIn('action', $actions)
+                    ->orWhere('action', 'like', $like)
+                    ->orWhere('metadata', 'like', $like)
+                    ->orWhere(fn ($x) => $x->where('actor_type', 'admin')->whereIn('actor_id', $admins))
+                    ->orWhere(fn ($x) => $x->where('actor_type', 'participant')->whereIn('actor_id', $people))
+                    ->orWhere(fn ($x) => $x->where('subject_type', 'participant')->whereIn('subject_id', $people))
+                    ->orWhere(fn ($x) => $x->where('subject_type', 'claim')->whereIn('subject_id', $claims)));
+            });
+    }
+
     public function export(Request $request): StreamedResponse
     {
+        ExportGuard::authorizeAndLog($request, 'log');
         $ids = collect(explode(',', (string) $request->query('ids')))->map(fn ($id) => (int) $id)->filter()->values();
+        $search = trim((string) $request->query('q'));
 
-        return response()->streamDownload(function () use ($ids) {
+        return response()->streamDownload(function () use ($ids, $search) {
             $out = fopen('php://output', 'w');
             fputcsv($out, ['Waktu', 'Pelaku', 'Aksi', 'Objek', 'Detail']);
-            ActivityLog::when($ids->isNotEmpty(), fn ($q) => $q->whereIn('id', $ids))->latest()->chunk(500, function ($chunk) use ($out) {
+            // Log terpilih bila ada; selain itu semua log sesuai pencarian yang sedang tampil.
+            ($ids->isNotEmpty() ? ActivityLog::whereIn('id', $ids) : $this->searched($search))->latest()->chunk(500, function ($chunk) use ($out) {
                 foreach ($this->present($chunk) as $row) {
                     fputcsv($out, [$row['at_full'], $row['actor'], $row['action'], $row['subject'], $row['detail']]);
                 }
@@ -185,9 +209,9 @@ class ActivityLogController extends Controller
             $subject = match ($log->subject_type) {
                 'claim' => 'Klaim '.($claims[$log->subject_id] ?? "#{$log->subject_id}"),
                 'voucher' => ($voucher?->type === 'token' ? 'Voucher token ' : 'Voucher ').($voucher?->code ?? "#{$log->subject_id}"),
-                'outlet' => 'Papan '.($outlets[$log->subject_id] ?? "#{$log->subject_id}"),
+                'outlet' => 'Board '.($outlets[$log->subject_id] ?? "#{$log->subject_id}"),
                 'partner' => 'Mitra '.($partners[$log->subject_id] ?? "#{$log->subject_id}"),
-                'gift' => ($gifts[$log->subject_id] ?? 'Hadiah').' #'.$log->subject_id,
+                'gift' => ($gifts[$log->subject_id] ?? 'Benefit').' #'.$log->subject_id,
                 'program' => 'Program',
                 'settings' => 'Pengaturan',
                 'ranking' => 'Peringkat',

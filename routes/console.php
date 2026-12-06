@@ -9,5 +9,5 @@ Artisan::command('inspire', function () {
 
 // Slot kosong yang berisi jenis voucher yang tidak dipilih untuk warungnya diisi ulang.
 Artisan::command('slots:sinkron-warung', function (App\Services\SlotPrizeService $prizes) {
-    $this->info($prizes->fixOutletMismatch().' slot diisi ulang sesuai pilihan voucher warung.');
-})->purpose('Rapikan isi slot sesuai jenis voucher yang dipilih tiap warung');
+    $this->info($prizes->fixOutletMismatch().' kotak diisi ulang sesuai pilihan voucher warung.');
+})->purpose('Rapikan isi kotak sesuai jenis voucher yang dipilih tiap warung');

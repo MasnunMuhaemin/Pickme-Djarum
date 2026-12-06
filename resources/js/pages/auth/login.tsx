@@ -39,7 +39,7 @@ export default function Login({ status }: LoginProps) {
                 <img src="/images/banner.webp" alt="" aria-hidden className="absolute inset-0 size-full object-cover select-none" />
                 <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-[#0d1b15]/55 via-[#0d1b15]/65 to-[#0d1b15]/90" />
 
-                <img src="/images/logo.webp" alt="Papan Pick(me)" className="relative h-14 w-auto self-start md:h-16" />
+                <img src="/images/logo-pickme.webp" alt="PICK(ME)" className="relative h-14 w-auto self-start md:h-16" />
 
                 <div className="relative mt-10 md:mt-0">
                     <h1 className="font-marker -rotate-3 text-6xl leading-none text-white drop-shadow-[0_4px_0_rgba(0,0,0,0.35)] md:text-8xl">
@@ -47,7 +47,7 @@ export default function Login({ status }: LoginProps) {
                     </h1>
                     <span aria-hidden className="bg-lime mt-3 block h-2 w-40 -rotate-3 rounded-full md:w-64" />
                     <p className="text-cream/70 mt-6 max-w-sm text-sm leading-relaxed">
-                        Panel admin untuk memantau papan, memverifikasi foto, dan mengirim hadiah peserta.
+                        Panel admin untuk memantau board, memverifikasi foto, dan mengirim benefit peserta.
                     </p>
                 </div>
 

@@ -1,10 +1,11 @@
+import { participantUrl } from '@/lib/paths';
 import { router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 
 /** Hanya dua proses yang memakai layar memuat penuh; pindah menu biasa tidak ditutupi. */
 const LABELS: Record<string, string> = {
-    '/participant/scan': 'Membuka titik warung...',
-    '/participant/foto': 'Mengirim foto bungkus...',
+    [participantUrl('/scan')]: 'Membuka titik warung...',
+    [participantUrl('/foto')]: 'Mengirim foto produk...',
 };
 
 /**

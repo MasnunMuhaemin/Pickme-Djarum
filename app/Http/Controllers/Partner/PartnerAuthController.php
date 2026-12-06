@@ -37,7 +37,7 @@ class PartnerAuthController extends Controller
 
         // PIN unik per mitra dan tersimpan sebagai hash, jadi dicocokkan satu per satu.
         // shortcut: memeriksa hash semua mitra aktif (cukup untuk puluhan mitra); pakai id mitra + PIN bila mitra ratusan.
-        $partner = Partner::where('status', 'active')->whereNotNull('pin_hash')->get()
+        $partner = Partner::where('status', 'active')->whereNull('archived_at')->whereNotNull('pin_hash')->get()
             ->first(fn (Partner $p) => Hash::check($data['pin'], $p->pin_hash));
 
         if (! $partner) {

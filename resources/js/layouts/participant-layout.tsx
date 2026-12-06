@@ -1,5 +1,6 @@
 import { BottomNav, DesktopNav, rememberMenu } from '@/features/participant/components/bottom-nav';
 import { DesktopAside } from '@/features/participant/components/desktop-aside';
+import { ThrottleNotice } from '@/features/participant/components/throttle-notice';
 import { cn } from '@/lib/utils';
 import { Head, usePage } from '@inertiajs/react';
 import { type ReactNode, useEffect } from 'react';
@@ -25,6 +26,7 @@ export default function ParticipantLayout({
     return (
         <div className="md:bg-cream min-h-dvh bg-[#e6e0cd]">
             <Head title={title} />
+            <ThrottleNotice />
             <div className="bg-cream text-ink relative mx-auto flex min-h-dvh w-full max-w-[430px] flex-col shadow-2xl sm:my-6 sm:min-h-[calc(100dvh-3rem)] sm:rounded-[2rem] md:my-0 md:min-h-dvh md:max-w-none md:rounded-none md:shadow-none xl:flex-row">
                 <DesktopAside />
                 <div

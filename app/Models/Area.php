@@ -8,9 +8,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Area extends Model
 {
-    protected $fillable = ['name', 'is_delivery_area', 'lat', 'lng'];
+    protected $fillable = ['name', 'is_delivery_area', 'active', 'lat', 'lng', 'radius_m'];
 
-    protected $casts = ['is_delivery_area' => 'boolean'];
+    protected $casts = ['is_delivery_area' => 'boolean', 'active' => 'boolean'];
 
     public function participants(): HasMany
     {

@@ -1,10 +1,12 @@
-import { Btn, Card, Chip, Empty, Modal, PillTabs, SearchInput, Table, Td, matches } from '@/features/admin/ui';
+import { Btn, Card, Chip, Empty, ExportButton, Modal, PillTabs, SearchInput, Table, Td, matches } from '@/features/admin/ui';
 import AdminLayout from '@/layouts/admin-layout';
-import { useForm } from '@inertiajs/react';
+import { adminUrl } from '@/lib/paths';
+import { Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 
 type Row = {
     rank: number;
+    participant_id: number;
     name: string;
     outlet: string | null;
     caps: number;
@@ -25,28 +27,40 @@ export default function Peringkat({ tab, rows, closedAt }: { tab: 'total' | 'min
             <PillTabs
                 active={tab}
                 tabs={[
-                    { key: 'total', label: 'Total program', href: '/admin/peringkat' },
-                    { key: 'minggu', label: 'Minggu ini', href: '/admin/peringkat?tab=minggu' },
+                    { key: 'total', label: 'Total program', href: adminUrl('/peringkat') },
+                    { key: 'minggu', label: 'Minggu ini', href: adminUrl('/peringkat?tab=minggu') },
                 ]}
             />
+            <div className="mt-3 flex justify-end">
+                <ExportButton
+                    href={adminUrl(`/peringkat/ekspor?tab=${tab}`)}
+                    count={rows.length}
+                    unit="peserta"
+                    note={`Sesuai tampilan: peringkat ${tab === 'minggu' ? 'minggu ini' : 'total program'}. Pencarian nama tidak memengaruhi export.`}
+                />
+            </div>
 
             <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
                 <Card>
                     <SearchInput value={q} onChange={setQ} placeholder="Cari nama peserta atau titik" className="mb-3" />
                     {rows.length ? (
-                        <Table head={['#', 'Peserta', 'Titik', 'Cap', 'Foto', 'Hadiah', 'Golden hadiah']}>
+                        <Table head={['#', 'Peserta', 'Titik', 'Cap', 'Foto', 'Benefit', 'Tiket Laga Kosan']}>
                             {rows
                                 .filter((row) => matches(q, row.name, row.outlet))
                                 .map((row) => (
                                     <tr key={row.rank}>
                                         <Td className="font-bold">{row.rank}</Td>
-                                        <Td className="font-extrabold">{row.name}</Td>
+                                        <Td className="font-extrabold">
+                                            <Link href={adminUrl(`/pengguna/peserta/${row.participant_id}`)} className="hover:underline">
+                                                {row.name}
+                                            </Link>
+                                        </Td>
                                         <Td>{row.outlet ?? '-'}</Td>
                                         <Td className="font-bold">{row.caps}</Td>
                                         <Td>{row.flagged > 0 ? <Chip tone="yellow">{row.flagged} ditandai</Chip> : '-'}</Td>
                                         <Td>
                                             <span className="flex gap-1">
-                                                {row.golden && <Chip tone="yellow">Golden hadiah</Chip>}
+                                                {row.golden && <Chip tone="yellow">Tiket Laga Kosan</Chip>}
                                                 {row.merch && <Chip tone="black">Merch LE</Chip>}
                                             </span>
                                         </Td>
@@ -69,17 +83,17 @@ export default function Peringkat({ tab, rows, closedAt }: { tab: 'total' | 'min
 
                 <div className="space-y-3">
                     <Card title="Aturan peringkat">
-                        <p className="text-ink/60 text-[11px] leading-relaxed">
+                        <p className="text-ink text-[11px] leading-relaxed">
                             Hanya klaim berstatus disetujui yang dihitung. Urutan: cap terbanyak, lalu yang lebih dulu mencapai jumlah itu.
                             <br />
                             <br />
                             10 teratas: merchandise limited edition.
-                            <br />4 teratas: golden hadiah Laga Kosan.
+                            <br />4 teratas: tiket Laga Kosan.
                         </p>
                     </Card>
                     <Card title="Tutup peringkat">
-                        <p className="text-ink/60 text-[11px] leading-relaxed">
-                            Ditutup sebelum Laga Kosan dimulai. Admin mengonfirmasi dulu apakah pemenang bisa main. Jika tidak, hadiah turun ke
+                        <p className="text-ink text-[11px] leading-relaxed">
+                            Ditutup sebelum Laga Kosan dimulai. Admin mengonfirmasi dulu apakah penerima bisa main. Jika tidak, tiket turun ke
                             peringkat berikutnya.
                         </p>
                         {closedAt ? (
@@ -87,18 +101,18 @@ export default function Peringkat({ tab, rows, closedAt }: { tab: 'total' | 'min
                                 Ditutup {closedAt}
                             </Chip>
                         ) : (
-                            <Btn variant="red" className="mt-3" onClick={() => setOpen(true)}>
+                            <Btn data-manage variant="red" className="mt-3" onClick={() => setOpen(true)}>
                                 Tutup peringkat
                             </Btn>
                         )}
-                        <p className="text-ink/45 mt-2 text-[10px]">Memerlukan konfirmasi dua langkah dan tercatat di log.</p>
+                        <p className="text-ink mt-2 text-[10px]">Memerlukan konfirmasi dua langkah dan tercatat di log.</p>
                     </Card>
                 </div>
             </div>
 
             <Modal open={open} onClose={() => setOpen(false)} danger>
                 <h3 className="text-[16px] font-extrabold">Tutup peringkat?</h3>
-                <p className="text-ink/60 mt-1 text-[12px]">Pemenang golden hadiah dan merch LE dikunci sesuai urutan saat ini.</p>
+                <p className="text-ink mt-1 text-[12px]">Penerima tiket Laga Kosan dan merch LE dikunci sesuai urutan saat ini.</p>
                 <label className="mt-3 flex items-center gap-2 text-[12px]">
                     <input
                         type="checkbox"
@@ -115,7 +129,7 @@ export default function Peringkat({ tab, rows, closedAt }: { tab: 'total' | 'min
                     <Btn
                         variant="red"
                         disabled={!form.data.confirm || form.processing}
-                        onClick={() => form.post('/admin/peringkat/tutup', { onSuccess: () => setOpen(false) })}
+                        onClick={() => form.post(adminUrl('/peringkat/tutup'), { onSuccess: () => setOpen(false) })}
                     >
                         Tutup peringkat
                     </Btn>

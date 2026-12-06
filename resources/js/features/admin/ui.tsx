@@ -2,7 +2,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { cn } from '@/lib/utils';
 import { Link } from '@inertiajs/react';
 import { CheckboxItem as DropdownMenuCheckboxItem } from '@radix-ui/react-dropdown-menu';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Search, X } from 'lucide-react';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -54,7 +54,7 @@ const chipTone: Record<ChipTone, string> = {
     yellow: 'bg-[#fff3a3] text-ink',
     green: 'bg-[#d9f2dc] text-[#1d6b2c]',
     red: 'bg-[#fde0dc] text-[#b42318]',
-    gray: 'bg-ink/5 text-ink/60',
+    gray: 'bg-ink/5 text-ink',
     black: 'bg-ink text-white',
     blue: 'bg-[#dbeafe] text-[#1e40af]',
 };
@@ -73,7 +73,7 @@ const btnVariant: Record<BtnVariant, string> = {
     yellow: 'bg-lime text-ink hover:bg-lime-dark',
     outline: 'border border-ink/20 bg-white text-ink hover:bg-ink/5',
     red: 'bg-[#d0271d] text-white hover:bg-[#b5211a]',
-    ghost: 'text-ink/60 hover:bg-ink/5',
+    ghost: 'text-ink hover:bg-ink/5',
 };
 
 export function Btn({ variant = 'black', className, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: BtnVariant }) {
@@ -120,7 +120,7 @@ export function BtnLink({
 }
 
 const fieldClass =
-    'h-8 w-full rounded-lg border border-ink/15 bg-white px-2.5 text-[12px] text-ink outline-none placeholder:text-ink/35 focus:border-ink';
+    'h-8 w-full rounded-lg border border-ink/15 bg-white px-2.5 text-[12px] text-ink outline-none placeholder:text-ink/70 focus:border-ink';
 
 export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
     return <input {...props} className={cn(fieldClass, props.className)} />;
@@ -140,7 +140,7 @@ const itemClass =
 function Trigger({ label, empty, className, disabled }: { label: ReactNode; empty: boolean; className?: string; disabled?: boolean }) {
     return (
         <DropdownMenuTrigger asChild disabled={disabled}>
-            <button type="button" className={cn(triggerClass, empty && 'text-ink/35', className)}>
+            <button type="button" className={cn(triggerClass, empty && 'text-ink', className)}>
                 <span className="min-w-0 truncate">{label}</span>
                 <ChevronDown className="size-4 shrink-0 opacity-50" />
             </button>
@@ -171,14 +171,17 @@ export function SelectInput({
     return (
         <DropdownMenu modal={false} onOpenChange={(open) => !open && setQuery('')}>
             <Trigger label={current?.label ?? placeholder ?? 'Pilih'} empty={!current} className={className} disabled={disabled} />
-            <DropdownMenuContent align="start" className={cn(panelClass, 'w-[var(--radix-dropdown-menu-trigger-width)] min-w-0 max-w-[calc(100vw-2rem)]')}>
+            <DropdownMenuContent
+                align="start"
+                className={cn(panelClass, 'w-[var(--radix-dropdown-menu-trigger-width)] max-w-[calc(100vw-2rem)] min-w-0')}
+            >
                 <MenuSearch value={query} onChange={setQuery} />
-                {choices.length === 0 && <p className="text-ink/45 px-2.5 py-2 text-[12px]">Tidak ada yang cocok.</p>}
+                {choices.length === 0 && <p className="text-ink px-2.5 py-2 text-[12px]">Tidak ada yang cocok.</p>}
                 {choices.map((o) => {
                     const selected = String(o.value) === String(value);
                     return (
                         <DropdownMenuItem key={String(o.value) || 'kosong'} onSelect={() => onChange(String(o.value))} className={itemClass}>
-                            <span className={cn('min-w-0 flex-1', o.value === '' && 'text-ink/50')}>{o.label}</span>
+                            <span className={cn('min-w-0 flex-1', o.value === '' && 'text-ink')}>{o.label}</span>
                             {selected && <Check className="size-3.5 shrink-0" strokeWidth={3} />}
                         </DropdownMenuItem>
                     );
@@ -193,7 +196,7 @@ function MenuSearch({ value, onChange }: { value: string; onChange: (value: stri
     return (
         <div className="border-ink/10 mb-1 border-b p-1 pb-2">
             <label className="border-ink/15 flex h-9 items-center gap-2 rounded-lg border bg-white px-2.5">
-                <Search className="text-ink/40 size-3.5 shrink-0" />
+                <Search className="text-ink size-3.5 shrink-0" />
                 <input
                     autoFocus
                     value={value}
@@ -202,7 +205,7 @@ function MenuSearch({ value, onChange }: { value: string; onChange: (value: stri
                     onKeyDown={(e) => e.key !== 'Escape' && e.stopPropagation()}
                     placeholder="Cari..."
                     aria-label="Cari pilihan"
-                    className="placeholder:text-ink/40 min-w-0 flex-1 bg-transparent text-[12px] outline-none"
+                    className="placeholder:text-ink/70 min-w-0 flex-1 bg-transparent text-[12px] outline-none"
                 />
             </label>
         </div>
@@ -210,26 +213,26 @@ function MenuSearch({ value, onChange }: { value: string; onChange: (value: stri
 }
 
 /** Nomor HP disamarkan sampai admin menekan ikon mata. */
-export function Phone({ value, className }: { value?: string | null; className?: string }) {
-    const [shown, setShown] = useState(false);
-    if (!value) return <span className={className}>-</span>;
-    const masked = value.length > 8 ? `${value.slice(0, 4)}••••${value.slice(-4)}` : '••••';
+/** Gambar kecil yang membuka foto ukuran penuh di tab baru. */
+export function Thumb({ url, label }: { url: string | null; label: string }) {
+    if (!url) return null;
     return (
-        <span className={cn('inline-flex items-center gap-1 whitespace-nowrap', className)}>
-            <span className="font-mono">{shown ? value : masked}</span>
-            <button
-                type="button"
-                onClick={(e) => {
-                    e.stopPropagation();
-                    setShown(!shown);
-                }}
-                aria-label={shown ? 'Sembunyikan nomor' : 'Tampilkan nomor'}
-                className="text-ink/45 hover:text-ink grid size-5 place-items-center rounded-full"
-            >
-                {shown ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
-            </button>
-        </span>
+        <a href={url} target="_blank" rel="noreferrer" className="group block w-16 shrink-0" title={`Buka ${label.toLowerCase()} ukuran penuh`}>
+            <img
+                src={url}
+                alt={label}
+                loading="lazy"
+                className="bg-cream group-hover:ring-ink size-16 rounded-lg object-cover ring-1 ring-black/5 group-hover:ring-2"
+            />
+            <span className="text-ink mt-0.5 block text-[10px] leading-tight">{label}</span>
+        </a>
     );
+}
+
+/** Nomor WhatsApp ditampilkan apa adanya; server sudah menyamarkannya untuk akun viewer. */
+export function Phone({ value, className }: { value?: string | null; className?: string }) {
+    if (!value) return <span className={className}>-</span>;
+    return <span className={cn('font-mono whitespace-nowrap', className)}>{value}</span>;
 }
 
 /**
@@ -256,13 +259,16 @@ export function MultiSelect({
     return (
         <DropdownMenu modal={false} onOpenChange={(open) => !open && setQuery('')}>
             <Trigger label={summary} empty={!chosen.length} className={className} />
-            <DropdownMenuContent align="start" className={cn(panelClass, 'w-[var(--radix-dropdown-menu-trigger-width)] min-w-0 max-w-[calc(100vw-2rem)]')}>
+            <DropdownMenuContent
+                align="start"
+                className={cn(panelClass, 'w-[var(--radix-dropdown-menu-trigger-width)] max-w-[calc(100vw-2rem)] min-w-0')}
+            >
                 {options.length > 0 && <MenuSearch value={query} onChange={setQuery} />}
-                {options.length === 0 && <p className="text-ink/45 px-2.5 py-2 text-[12px]">Belum ada pilihan.</p>}
-                {options.length > 0 && shown.length === 0 && <p className="text-ink/45 px-2.5 py-2 text-[12px]">Tidak ada yang cocok.</p>}
+                {options.length === 0 && <p className="text-ink px-2.5 py-2 text-[12px]">Belum ada pilihan.</p>}
+                {options.length > 0 && shown.length === 0 && <p className="text-ink px-2.5 py-2 text-[12px]">Tidak ada yang cocok.</p>}
                 {options.length > 0 && (
                     <div className="border-ink/10 mb-1 flex items-center justify-between border-b px-2.5 pt-1 pb-2 text-[11px]">
-                        <span className="text-ink/55 font-bold">
+                        <span className="text-ink font-bold">
                             {chosen.length} dari {options.length} dipilih
                         </span>
                         {chosen.length > 0 && (
@@ -324,10 +330,7 @@ export function DateInput({ value, onChange, className }: { value: string; onCha
     return (
         <DropdownMenu modal={false}>
             <Trigger label={label} empty={!value} className={className} />
-            <DropdownMenuContent
-                align="start"
-                className={cn(panelClass, 'max-h-none w-[min(16rem,calc(100vw-2rem))] overflow-visible p-3')}
-            >
+            <DropdownMenuContent align="start" className={cn(panelClass, 'max-h-none w-[min(16rem,calc(100vw-2rem))] overflow-visible p-3')}>
                 <div className="flex items-center justify-between">
                     <button
                         type="button"
@@ -350,7 +353,7 @@ export function DateInput({ value, onChange, className }: { value: string; onCha
                         <ChevronRight className="size-4" />
                     </button>
                 </div>
-                <div className="text-ink/45 mt-2 grid grid-cols-7 text-center text-[10px] font-bold">
+                <div className="text-ink mt-2 grid grid-cols-7 text-center text-[10px] font-bold">
                     {['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((d) => (
                         <span key={d}>{d}</span>
                     ))}
@@ -395,7 +398,7 @@ export function Req() {
 
 /** Tanda isian yang boleh dikosongkan. */
 export function Opt() {
-    return <span className="text-ink/40 font-normal"> (opsional)</span>;
+    return <span className="text-ink font-normal"> (opsional)</span>;
 }
 
 /** Cocokkan kata kunci (tanpa beda huruf besar/kecil) dengan salah satu kolom. Kata kunci kosong = semua cocok. */
@@ -441,7 +444,7 @@ export function SearchInput({
 }) {
     return (
         <div className={cn('relative w-full max-w-xs', className)}>
-            <Search className="text-ink/40 pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
+            <Search className="text-ink pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
             <input
                 type="search"
                 value={value}
@@ -455,7 +458,7 @@ export function SearchInput({
                     type="button"
                     onClick={() => onChange('')}
                     aria-label="Hapus pencarian"
-                    className="text-ink/45 hover:text-ink absolute top-1/2 right-2 grid size-5 -translate-y-1/2 place-items-center rounded-full"
+                    className="text-ink hover:text-ink absolute top-1/2 right-2 grid size-5 -translate-y-1/2 place-items-center rounded-full"
                 >
                     <X className="size-3.5" />
                 </button>
@@ -465,14 +468,76 @@ export function SearchInput({
 }
 
 /** Keterangan format isian di bawah kolomnya, supaya admin tahu harus diisi seperti apa. */
+/** Teks arah urutan untuk keterangan export, mis. "urut Peserta (Z ke A)". */
+export function sortText(label: string | undefined, dir: string | undefined): string | null {
+    return label ? `urut ${label} (${dir === 'asc' ? 'A ke Z / kecil ke besar' : 'Z ke A / besar ke kecil'})` : null;
+}
+
+/**
+ * Tombol Export CSV beserta keterangan isinya, supaya admin tahu file mengikuti tampilan yang sedang aktif.
+ * `active` berisi filter/urutan yang sedang dipakai; kosong berarti semua data diekspor.
+ */
+export function ExportButton({
+    href,
+    count,
+    unit = 'data',
+    active = [],
+    note,
+    label = 'Export CSV',
+    className,
+}: {
+    href: string;
+    count?: number;
+    unit?: string;
+    active?: (string | null | false | undefined)[];
+    note?: string;
+    label?: string;
+    className?: string;
+}) {
+    const parts = active.filter((x): x is string => Boolean(x));
+    return (
+        <div data-export className={cn('flex max-w-sm flex-col items-end gap-1 text-right', className)}>
+            <a href={href} className="border-ink inline-flex h-9 items-center rounded-full border-2 bg-white px-4 text-[12px] font-extrabold">
+                {label}
+                {count !== undefined && ` · ${count.toLocaleString('id-ID')} ${unit}`}
+            </a>
+            <p className="text-ink text-[10px] leading-snug">
+                {note ?? (parts.length ? `Sesuai tampilan: ${parts.join(' · ')}.` : 'Tanpa filter: semua data diekspor.')}
+            </p>
+        </div>
+    );
+}
+
+/** Langkah singkat memakai tabel data: cari/filter, urutkan, buka detail, export. */
+export function TableSteps({ sortable = true, detail = true }: { sortable?: boolean; detail?: boolean }) {
+    const steps = [
+        'Cari atau pilih filter untuk menyaring data',
+        sortable && 'Klik judul kolom bertanda panah untuk mengurutkan, klik lagi untuk membalik',
+        detail && 'Klik baris untuk membuka detail',
+        'Export CSV mengikuti filter dan urutan yang sedang tampil',
+    ].filter((x): x is string => Boolean(x));
+    return (
+        <ol className="text-ink mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+            {steps.map((step, i) => (
+                <li key={step}>
+                    <span className="bg-ink/10 text-ink mr-1 inline-grid size-4 place-items-center rounded-full text-[10px] font-extrabold">
+                        {i + 1}
+                    </span>
+                    {step}
+                </li>
+            ))}
+        </ol>
+    );
+}
+
 export function Hint({ children }: { children: ReactNode }) {
-    return <span className="text-ink/50 mt-1 block text-[11px] leading-snug font-normal">{children}</span>;
+    return <span className="text-ink mt-1 block text-[11px] leading-snug font-normal">{children}</span>;
 }
 
 /** Keterangan di awal form: arti tanda bintang. */
 export function RequiredNote() {
     return (
-        <p className="text-ink/55 mt-1 text-[11px]">
+        <p className="text-ink mt-1 text-[11px]">
             Isian bertanda <span className="font-bold text-[#b42318]">*</span> wajib diisi.
         </p>
     );
@@ -483,17 +548,80 @@ export function FieldError({ message }: { message?: string }) {
 }
 
 /** Tabel padat gaya desain: header abu kecil, baris bergaris tipis. */
-export function Table({ head, children, className }: { head: ReactNode[]; children: ReactNode; className?: string }) {
+export type SortState = { key: string; dir: 'asc' | 'desc' };
+
+/** Klik kolom yang sama membalik arah; kolom baru mulai dari A ke Z / kecil ke besar. */
+export function nextSort(sort: SortState | null, key: string): SortState {
+    return sort?.key === key ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' };
+}
+
+/** Judul kolom yang bisa diklik untuk mengurutkan. */
+export function SortButton({ label, active, dir, onClick }: { label: ReactNode; active: boolean; dir?: 'asc' | 'desc'; onClick: () => void }) {
+    const Icon = !active ? ChevronsUpDown : dir === 'asc' ? ArrowUp : ArrowDown;
+    return (
+        <button type="button" onClick={onClick} className={cn('hover:text-ink inline-flex items-center gap-1', active && 'text-ink')}>
+            {label}
+            <Icon className={cn('size-3', !active && 'opacity-40')} aria-hidden />
+        </button>
+    );
+}
+
+/** Urutkan baris yang sudah dimuat semua di browser (mis. Warung, Mitra). Nilai kosong selalu di bawah. */
+export function useClientSort<T>(
+    rows: T[],
+    accessors: Record<string, (row: T) => string | number | null | undefined>,
+    initial: SortState | null = null,
+) {
+    const [sort, setSort] = useState<SortState | null>(initial);
+    const get = sort ? accessors[sort.key] : undefined;
+    const sorted = get
+        ? [...rows].sort((a, b) => {
+              const x = get(a);
+              const y = get(b);
+              if (x === y) return 0;
+              if (x === null || x === undefined || x === '') return 1;
+              if (y === null || y === undefined || y === '') return -1;
+              const order = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'id', { numeric: true });
+              return sort!.dir === 'asc' ? order : -order;
+          })
+        : rows;
+    return [sorted, sort, (key: string) => setSort(nextSort(sort, key))] as const;
+}
+
+export function Table({
+    head,
+    children,
+    className,
+    sortKeys,
+    sort,
+    onSort,
+}: {
+    head: ReactNode[];
+    children: ReactNode;
+    className?: string;
+    /** Kunci sortir per kolom (sejajar dengan head); null = kolom tidak bisa disortir. */
+    sortKeys?: (string | null)[];
+    sort?: SortState | null;
+    onSort?: (key: string) => void;
+}) {
     return (
         <div className={cn('overflow-x-auto', className)}>
             <table className="w-full text-left text-[12px]">
                 <thead>
-                    <tr className="border-ink/10 text-ink/50 border-b text-[10px] font-bold">
-                        {head.map((h, i) => (
-                            <th key={i} className="px-2 py-2 font-bold whitespace-nowrap">
-                                {h}
-                            </th>
-                        ))}
+                    <tr className="border-ink/10 text-ink border-b text-[10px] font-bold">
+                        {head.map((h, i) => {
+                            const key = sortKeys?.[i];
+                            const active = Boolean(key) && sort?.key === key;
+                            return (
+                                <th
+                                    key={i}
+                                    className="px-2 py-2 font-bold whitespace-nowrap"
+                                    aria-sort={active ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined}
+                                >
+                                    {key && onSort ? <SortButton label={h} active={active} dir={sort?.dir} onClick={() => onSort(key)} /> : h}
+                                </th>
+                            );
+                        })}
                     </tr>
                 </thead>
                 <tbody className="divide-ink/5 divide-y">{children}</tbody>
@@ -507,7 +635,7 @@ export function Td({ children, className }: { children?: ReactNode; className?: 
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-    return <p className="bg-ink/[0.03] text-ink/50 rounded-lg p-4 text-center text-[12px]">{children}</p>;
+    return <p className="bg-ink/[0.03] text-ink rounded-lg p-4 text-center text-[12px]">{children}</p>;
 }
 
 /** Modal tengah dengan bingkai (merah untuk aksi berbahaya), tutup dengan Esc atau klik latar. */
@@ -556,7 +684,7 @@ export function Modal({
                         type="button"
                         onClick={onClose}
                         aria-label="Tutup"
-                        className="text-ink/50 hover:bg-ink/5 absolute top-3 right-3 grid size-7 place-items-center rounded-full"
+                        className="text-ink hover:bg-ink/5 absolute top-3 right-3 grid size-7 place-items-center rounded-full"
                     >
                         <X className="size-4" />
                     </button>
@@ -582,7 +710,7 @@ export function useConfirm() {
             {options && (
                 <>
                     <h2 className="pr-8 text-[17px] font-extrabold">{options.title}</h2>
-                    {options.message && <div className="text-ink/60 mt-1 text-[12px] leading-relaxed">{options.message}</div>}
+                    {options.message && <div className="text-ink mt-1 text-[12px] leading-relaxed">{options.message}</div>}
                     <div className="mt-4 flex justify-end gap-2">
                         <Btn variant="outline" onClick={close}>
                             Batal

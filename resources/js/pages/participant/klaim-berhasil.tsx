@@ -5,6 +5,7 @@ import { Badge, OutlineButton, PageHeader, PrimaryButton, Sheet } from '@/featur
 import { RewardImage, VoucherArt } from '@/features/participant/components/voucher-art';
 import { type CapMark, type Reward, rewardToneClass } from '@/features/participant/rewards';
 import ParticipantLayout from '@/layouts/participant-layout';
+import { participantUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Link } from '@inertiajs/react';
 import { Check, ClipboardList, Gift, Sparkles } from 'lucide-react';
@@ -45,7 +46,6 @@ export default function KlaimBerhasil({
     return (
         <ParticipantLayout title="Klaim berhasil" nav="hadiah" hideBottomNav>
             <PageHeader
-                close="/participant/hadiah"
                 title="Klaim berhasil"
                 icon={
                     <span className="text-lime grid size-9 shrink-0 place-items-center rounded-full bg-[#0b0b0b] md:size-11">
@@ -58,7 +58,7 @@ export default function KlaimBerhasil({
                 {/* Pemberitahuan mystery gift tetap terlihat setelah popup ditutup. */}
                 {mystery && (
                     <Link
-                        href={mystery.href ?? '/participant/hadiah'}
+                        href={mystery.href ?? participantUrl('/hadiah')}
                         className="text-cream mt-3 flex items-center gap-3 rounded-2xl bg-[#0b0b0b] p-3.5 transition active:scale-[0.99]"
                     >
                         <span className="bg-lime text-ink grid size-11 shrink-0 place-items-center rounded-full">
@@ -84,7 +84,7 @@ export default function KlaimBerhasil({
                         )}
                         <div className="p-4">
                             <div className="flex items-start justify-between gap-2">
-                                <p className="text-[14px] font-extrabold">{reward?.title ?? 'Hadiah'}</p>
+                                <p className="text-[14px] font-extrabold">{reward?.title ?? 'Benefit'}</p>
                                 {reward && (
                                     <span className={cn('shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold', rewardToneClass[reward.tone])}>
                                         {reward.status_label}
@@ -120,9 +120,11 @@ export default function KlaimBerhasil({
                             {reward?.href && reward.action ? (
                                 <PrimaryButton href={reward.href}>{reward.action}</PrimaryButton>
                             ) : (
-                                <PrimaryButton href="/participant/hadiah">Lihat Hadiahku</PrimaryButton>
+                                <PrimaryButton href={participantUrl('/hadiah')}>Lihat Benefitku</PrimaryButton>
                             )}
-                            <OutlineButton href="/participant/hadiah">{reward?.href ? 'Lihat Hadiahku' : 'Kembali ke Hadiahku'}</OutlineButton>
+                            <OutlineButton href={participantUrl('/hadiah')}>
+                                {reward?.href ? 'Lihat Benefitku' : 'Kembali ke Benefitku'}
+                            </OutlineButton>
                         </div>
                     </div>
                 </div>
@@ -140,7 +142,7 @@ export default function KlaimBerhasil({
                         <p className="text-ink-soft mt-1 text-[12px] leading-relaxed">{mystery.description}</p>
                     </div>
                     <div className="mt-5 space-y-2">
-                        <PrimaryButton href="/participant/mystery-gift">Klaim sekarang</PrimaryButton>
+                        <PrimaryButton href={participantUrl('/mystery-gift')}>Klaim sekarang</PrimaryButton>
                         <button type="button" onClick={closeMystery} className="text-ink-soft w-full py-2 text-[12px] font-bold">
                             Nanti saja
                         </button>
@@ -171,7 +173,7 @@ export default function KlaimBerhasil({
             )}
             {revealing && (
                 <PrizeReveal
-                    label={`Papan ${claim.outlet}${claim.slot ? ` · Hadiah ${claim.slot}` : ''}`}
+                    label={`Warung ${claim.outlet}${claim.slot ? ` · Kotak ${claim.slot}` : ''}`}
                     onDone={() => {
                         window.sessionStorage.setItem(revealKey, '1');
                         setRevealing(false);

@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Area;
 use App\Models\Claim;
 use App\Models\Outlet;
+use App\Models\PackCode;
+use App\Models\PackScan;
 use App\Models\Partner;
 use App\Models\Slot;
 use App\Models\Voucher;
@@ -46,8 +48,10 @@ class DashboardController extends Controller
             ->when($from, fn ($q) => $q->where($column, '>=', $from))
             ->when($to, fn ($q) => $q->where($column, '<=', $to));
 
-        $totalSlots = Slot::count();
-        $usedSlots = $since(Slot::where('status', 'used'), 'used_at')->count();
+        // Kapasitas papan dihitung dari warung yang tidak diarsipkan; riwayat klaim tetap utuh.
+        $live = fn () => Slot::whereHas('board.outlet', fn ($q) => $q->whereNull('archived_at'));
+        $totalSlots = $live()->count();
+        $usedSlots = $since($live()->where('status', 'used'), 'used_at')->count();
 
         $days = $this->chart($period, $from, $to);
 
@@ -67,23 +71,25 @@ class DashboardController extends Controller
             .' then 1 else 0 end)';
         $boardCounts = Slot::query()->selectRaw("board_id, count(*) as total, {$usedSql} as used")
             ->groupBy('board_id')->get()->keyBy('board_id');
-        $outlets = Outlet::with('board')->get()->map(fn (Outlet $o) => [
+        $outlets = Outlet::with('board')->whereNull('archived_at')->get()->map(fn (Outlet $o) => [
+            'id' => $o->id,
             'code' => $o->code,
             'name' => $o->name,
             'used' => (int) ($boardCounts[$o->board?->id]->used ?? 0),
             'total' => (int) ($boardCounts[$o->board?->id]->total ?? 0),
         ]);
 
-        $perArea = Area::query()->whereHas('outlets')->get()->map(fn (Area $area) => [
+        $perArea = Area::query()->whereHas('outlets', fn ($q) => $q->whereNull('archived_at'))->get()->map(fn (Area $area) => [
             'name' => $area->name,
-            'used' => $since(Slot::where('status', 'used'), 'used_at')->whereHas('board.outlet', fn ($q) => $q->where('area_id', $area->id))->count(),
-            'total' => Slot::whereHas('board.outlet', fn ($q) => $q->where('area_id', $area->id))->count(),
+            'used' => $since(Slot::where('status', 'used'), 'used_at')->whereHas('board.outlet', fn ($q) => $q->where('area_id', $area->id)->whereNull('archived_at'))->count(),
+            'total' => Slot::whereHas('board.outlet', fn ($q) => $q->where('area_id', $area->id)->whereNull('archived_at'))->count(),
         ])->sortByDesc('used')->values();
 
         $kuota = Voucher::where('type', 'voucher')->where('status', 'pending_process')->whereHas('voucherType', fn ($q) => $q->where('fulfillment', 'kuota'))->count();
 
         $recent = $since(Claim::with(['outlet', 'voucher', 'gifts'])->whereIn('status', ['approved', 'rejected']), 'submitted_at')->latest('submitted_at')->take(5)->get()
             ->map(fn (Claim $c) => [
+                'id' => $c->id,
                 'code' => $c->claim_code,
                 'outlet' => $c->outlet ? "{$c->outlet->code} · {$c->outlet->name}" : null,
                 'kind' => $c->voucher
@@ -112,6 +118,10 @@ class DashboardController extends Controller
                 'totalSlots' => $totalSlots,
                 'redeemed' => $redeemed->count(),
                 'redeemedValue' => $redeemed->sum(fn (Voucher $v) => $v->amount()),
+                // QR bungkus rokok: terpakai dari total kode, dan percobaan yang ditolak (seluruh program).
+                'packUsed' => PackCode::where('status', 'used')->count(),
+                'packTotal' => PackCode::count(),
+                'packFailed' => PackScan::where('result', '!=', 'ok')->count(),
             ],
             'days' => $days,
             'claimStatus' => ['approved' => $approved, 'waiting' => $waiting, 'rejected' => $rejected],

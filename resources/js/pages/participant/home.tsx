@@ -2,6 +2,7 @@ import { type AuthMode, AuthSheet } from '@/features/participant/components/auth
 import { NoticeSheet, RejectedCap } from '@/features/participant/components/ui';
 import { type CapMark, capSlots, type Reward, STAR, useMysteryReady } from '@/features/participant/rewards';
 import ParticipantLayout from '@/layouts/participant-layout';
+import { participantUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { CountUp } from '@/pages/participant/kartu';
 import { Link, usePage } from '@inertiajs/react';
@@ -31,7 +32,7 @@ const prizeStyle: Record<string, { icon: LucideIcon; tile: string }> = {
     bensin: { icon: Fuel, tile: 'from-[#e7c9b4] to-[#8a4f35]' },
 };
 
-const steps = ['Beli bungkus', 'Foto bungkus', 'Ambil hadiah'];
+const steps = ['Beli produk', 'Foto produk', 'Ambil benefit'];
 
 type LastBoard = { code: string; name: string; area: string | null; total: number; used: number; filled: boolean[] } | null;
 type Leader = { name: string; caps: number };
@@ -92,17 +93,17 @@ function ClaimNotices({ limit = 2 }: { limit?: number }) {
                 text={`Kamu sudah klaim ${limit} kali hari ini. Coba lagi besok.`}
                 stacked
                 secondary={{ label: 'Mengerti' }}
-                primary={{ label: 'Lihat Hadiahku', href: '/participant/hadiah' }}
+                primary={{ label: 'Lihat Benefitku', href: participantUrl('/hadiah') }}
             />
             <NoticeSheet
                 open={notice === 'full'}
                 onClose={close}
                 icon="0"
-                title="Papan ini sudah penuh"
-                text="Semua 25 hadiah sudah diambil. Coba papan warung lain."
+                title="Kartu di warung ini sudah habis"
+                text="Semua 25 benefit di warung ini sudah diambil. Coba warung lain."
                 stacked
                 primary={{ label: 'Mengerti' }}
-                secondary={{ label: 'Scan papan lain', href: '/participant/scan?ganti=1' }}
+                secondary={{ label: 'Scan QR warung lain', href: participantUrl('/scan?ganti=1') }}
             />
             <NoticeSheet
                 open={notice === 'claim'}
@@ -133,13 +134,13 @@ function Dashboard({ me, lastBoard, leaders }: { me: Me; lastBoard: LastBoard; l
         <div className="flex flex-1 flex-col">
             <div className="lime-hero relative overflow-hidden rounded-b-[2rem] px-5 pt-5 pb-32 md:px-8">
                 <span aria-hidden className="absolute -top-16 -right-16 size-56 rounded-full border-[18px] border-white/15" />
-                <img src="/images/logo.webp" alt="Papan Pick(me)" className="relative h-14 w-auto md:hidden" />
+                <img src="/images/logo-pickme.webp" alt="PICK(ME)" className="relative h-14 w-auto md:hidden" />
                 <div className="relative mt-2 flex items-center justify-between gap-3">
                     <h1 className="text-[32px] leading-tight font-extrabold tracking-tight text-[#0b0b0b] md:text-[40px]">
                         {greeting(hour)}, {me.name.split(' ')[0]}!
                     </h1>
                     <Link
-                        href="/participant/profil"
+                        href={participantUrl('/profil')}
                         aria-label="Profil saya"
                         className="text-lime ring-lime grid size-12 shrink-0 place-items-center rounded-full bg-[#0b0b0b] text-[18px] font-extrabold ring-2"
                     >
@@ -149,7 +150,7 @@ function Dashboard({ me, lastBoard, leaders }: { me: Me; lastBoard: LastBoard; l
                 <div className="relative mt-3 flex flex-wrap gap-2 text-[12px] font-bold">
                     {me.last_outlet && (
                         <span className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5">
-                            <MapPin className="size-3.5" /> Papan terakhir · {me.last_outlet}
+                            <MapPin className="size-3.5" /> Warung terakhir · {me.last_outlet}
                         </span>
                     )}
                     <span className="flex items-center gap-1.5 rounded-full bg-[#6a9a14]/80 px-3 py-1.5 text-[#0b0b0b] shadow-[0_2px_8px_rgba(0,0,0,0.18)]">
@@ -164,7 +165,7 @@ function Dashboard({ me, lastBoard, leaders }: { me: Me; lastBoard: LastBoard; l
                 <div className="md:mx-auto md:w-full md:max-w-[720px]">
                     {/* Kartu cap ringkas */}
                     <Link
-                        href="/participant/kartu"
+                        href={participantUrl('/kartu')}
                         className="text-cream relative block overflow-hidden rounded-[28px] bg-[#0b0b0b] p-5 shadow-[0_18px_40px_-20px_rgba(0,0,0,0.6)]"
                     >
                         {/* Aksen seperti kartu cap di Leaderboard. */}
@@ -254,7 +255,7 @@ function Dashboard({ me, lastBoard, leaders }: { me: Me; lastBoard: LastBoard; l
                     {/* Pintasan */}
                     <div className="mt-4 grid grid-cols-3 gap-3">
                         <ShortcutTile
-                            href="/participant/scan"
+                            href={participantUrl('/scan')}
                             title="Scan QR"
                             text="Klaim produk"
                             icon={ScanLine}
@@ -264,8 +265,8 @@ function Dashboard({ me, lastBoard, leaders }: { me: Me; lastBoard: LastBoard; l
                             rings
                         />
                         <ShortcutTile
-                            href="/participant/hadiah"
-                            title="Hadiahku"
+                            href={participantUrl('/hadiah')}
+                            title="Benefitku"
                             text="Voucher & merch"
                             icon={Gift}
                             className="text-cream bg-[#0b0b0b]"
@@ -273,7 +274,7 @@ function Dashboard({ me, lastBoard, leaders }: { me: Me; lastBoard: LastBoard; l
                             starClass="bg-[#2b3a12]"
                         />
                         <ShortcutTile
-                            href="/participant/kartu"
+                            href={participantUrl('/kartu')}
                             title="Peringkat"
                             text={me.rank ? `Kamu di #${me.rank}` : 'Belum masuk'}
                             icon={Trophy}
@@ -290,24 +291,24 @@ function Dashboard({ me, lastBoard, leaders }: { me: Me; lastBoard: LastBoard; l
                     </div>
                     <div className="-mx-5 mt-3 flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 pb-2 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:px-0 md:pb-0">
                         <PromoCard
-                            href="/participant/peta"
-                            tag="Papan warung"
+                            href={participantUrl('/peta')}
+                            tag="Warung PICK(ME)"
                             title="Jajan dekat. Kejutan melekat."
-                            cta="Lihat papan"
+                            cta="Lihat warung"
                             tone="dark"
                             image="/images/banner.webp"
                             art={<BoardDots />}
                         />
                         <PromoCard
-                            href="/participant/peta"
+                            href={participantUrl('/peta')}
                             tag="Peta"
-                            title="Cari papan dan mitra terdekat."
+                            title="Cari warung dan mitra terdekat."
                             cta="Lihat peta"
                             tone="white"
                             art={<MiniMap />}
                         />
                         <PromoCard
-                            href="/participant/kartu"
+                            href={participantUrl('/kartu')}
                             tag="Kartu cap"
                             title="5 cap, mystery gift."
                             cta="Lihat kartu cap"
@@ -315,7 +316,7 @@ function Dashboard({ me, lastBoard, leaders }: { me: Me; lastBoard: LastBoard; l
                             image="/images/design-voucher3.webp"
                         />
                         <PromoCard
-                            href="/participant/kartu"
+                            href={participantUrl('/kartu')}
                             tag="Peringkat"
                             title="10 teratas dapat merchandise limited edition."
                             cta="Lihat peringkat"
@@ -338,22 +339,22 @@ function Dashboard({ me, lastBoard, leaders }: { me: Me; lastBoard: LastBoard; l
     );
 }
 
-/** Papan terakhir (desain): titik 5×5 hadiah terisi, nama warung, dan progres hadiah. */
+/** Warung terakhir (desain): titik 5×5 hadiah terisi, nama warung, dan progres hadiah. */
 function LastBoardCard({ board }: { board: NonNullable<LastBoard> }) {
     const left = board.total - board.used;
     return (
         <section className="mt-8">
             <div className="flex items-center justify-between">
-                <h2 className="text-[18px] font-extrabold tracking-tight text-[#0b0b0b]">Papan terakhir</h2>
-                <Link href="/participant/peta" className="text-[13px] font-extrabold">
-                    Lihat papan
+                <h2 className="text-[18px] font-extrabold tracking-tight text-[#0b0b0b]">Warung terakhir</h2>
+                <Link href={participantUrl('/peta')} className="text-[13px] font-extrabold">
+                    Lihat warung
                 </Link>
             </div>
             <div className="mt-3 rounded-[1.75rem] bg-white p-5">
                 <div className="flex items-center gap-4">
                     <div
                         className="bg-cream grid shrink-0 grid-cols-5 gap-1.5 rounded-2xl p-3"
-                        aria-label={`${board.used} dari ${board.total} hadiah terisi`}
+                        aria-label={`${board.used} dari ${board.total} kotak sudah diambil`}
                     >
                         {board.filled.map((filled, i) => (
                             <span key={i} className={cn('size-3.5 rounded-full', filled ? 'bg-lime' : 'border border-[#b9b08a]')} />
@@ -362,8 +363,7 @@ function LastBoardCard({ board }: { board: NonNullable<LastBoard> }) {
                     <div className="min-w-0 flex-1">
                         <p className="truncate text-[18px] font-extrabold">{board.name}</p>
                         <p className="text-ink-soft truncate text-[13px]">
-                            {board.area ? `${board.area} · ` : ''}
-                            {board.total} hadiah sekali habis
+                            {board.area ? `${board.area} · ` : ''} {board.total} benefit sekali habis
                         </p>
                         <span className="mt-2 block h-2.5 overflow-hidden rounded-full bg-[#e3dcb0]">
                             <span
@@ -373,7 +373,7 @@ function LastBoardCard({ board }: { board: NonNullable<LastBoard> }) {
                         </span>
                         <p className="mt-1.5 flex justify-between text-[13px] font-extrabold">
                             <span>
-                                {board.used} / {board.total} hadiah terisi
+                                {board.used} / {board.total} kotak diambil
                             </span>
                             <span className="text-lime-dark">Sisa {left}</span>
                         </p>
@@ -388,7 +388,7 @@ function LastBoardCard({ board }: { board: NonNullable<LastBoard> }) {
 function LeaderCard({ leaders }: { leaders: Leader[] }) {
     const top = leaders[0];
     return (
-        <Link href="/participant/kartu" className="mt-4 flex items-center gap-3 rounded-[1.75rem] bg-white p-4">
+        <Link href={participantUrl('/kartu')} className="mt-4 flex items-center gap-3 rounded-[1.75rem] bg-white p-4">
             <span className="flex shrink-0">
                 {leaders.map((l, i) => (
                     <span
@@ -556,11 +556,11 @@ function Landing({ modal, areas = [], prizes = [] }: { modal?: string; areas?: A
 
     function closeAuth() {
         setAuthMode(null);
-        if (modal) window.history.replaceState({}, '', '/participant');
+        if (modal) window.history.replaceState({}, '', participantUrl());
     }
 
     return (
-        <ParticipantLayout title="Beli bungkus, ambil hadiah" nav="beranda">
+        <ParticipantLayout title="Beli produk, ambil benefit" nav="beranda">
             {/* Hero: ilustrasi warung sebagai latar penuh, digelapkan ke bawah supaya teks terbaca. */}
             <div className="bg-night relative overflow-hidden px-5 pt-10 pb-16 md:px-8 md:pt-12">
                 <img
@@ -571,24 +571,24 @@ function Landing({ modal, areas = [], prizes = [] }: { modal?: string; areas?: A
                 />
                 <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_bottom,rgba(13,27,21,0)_0%,rgba(13,27,21,0.1)_35%,rgba(13,27,21,0.72)_58%,#0d1b15_80%)]" />
                 <div className="relative md:mx-auto md:w-full">
-                    <img src="/images/logo.webp" alt="Papan Pick(me)" className="relative h-14 w-auto md:h-16" />
+                    <img src="/images/logo-pickme.webp" alt="PICK(ME)" className="relative h-14 w-auto md:h-16" />
                     <span className="bg-lime text-ink relative mt-3 inline-block rounded-full px-3.5 py-1.5 text-[13px] font-extrabold">
-                        Scan QR di papan warung
+                        Scan QR di warung
                     </span>
                     <h1 className="text-cream relative mt-3 text-[40px] leading-[1.02] font-extrabold tracking-tight md:text-[52px]">
-                        Beli bungkus,
+                        Beli produk,
                         <br />
-                        foto, ambil hadiah.
+                        foto, ambil benefit.
                     </h1>
                     <p className="text-cream/75 relative mt-3 max-w-[340px] text-[14px] leading-snug md:max-w-[460px]">
-                        Hadiah ditunjuk sistem secara acak. Isinya tidak terlihat sampai kamu klaim.
+                        Benefit ditentukan sistem. Isinya tidak terlihat sampai kamu klaim.
                     </p>
                 </div>
             </div>
 
             <div className="bg-cream relative -mt-7 flex flex-1 flex-col rounded-t-[2rem] px-5 pt-6 pb-6 md:px-8 md:pt-8 md:pb-10">
                 <div className="flex-1 md:mx-auto md:w-full">
-                    <h2 className="text-[18px] font-extrabold tracking-tight text-[#0b0b0b]">Hadiah yang bisa kamu dapat</h2>
+                    <h2 className="text-[18px] font-extrabold tracking-tight text-[#0b0b0b]">Benefit yang bisa kamu dapat</h2>
                     <div className="mt-2 grid gap-x-8" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))' }}>
                         {prizes.map((prize) => {
                             const style = prizeStyle[prize.type] ?? { icon: Gift, tile: 'from-[#e9e2bf] to-[#8b8466]' };
@@ -601,14 +601,14 @@ function Landing({ modal, areas = [], prizes = [] }: { modal?: string; areas?: A
                                     <div className="min-w-0 flex-1">
                                         <p className="truncate text-[15px] font-extrabold">{prize.title}</p>
                                         <p className="text-ink-soft truncate text-[13px]">
-                                            {prize.subtitle} · {prize.remaining > 0 ? `${prize.remaining} hadiah tersisa` : 'Habis minggu ini'}
+                                            {prize.subtitle} · {prize.remaining > 0 ? `${prize.remaining} benefit tersisa` : 'Habis minggu ini'}
                                         </p>
                                     </div>
                                     <span className="shrink-0 text-[15px] font-extrabold">{prize.value}</span>
                                 </div>
                             );
                         })}
-                        {prizes.length === 0 && <p className="text-ink-soft py-3 text-[13px] sm:col-span-2">Belum ada papan aktif.</p>}
+                        {prizes.length === 0 && <p className="text-ink-soft py-3 text-[13px] sm:col-span-2">Belum ada warung aktif.</p>}
                     </div>
 
                     {/* Tiga langkah, dihubungkan garis. */}

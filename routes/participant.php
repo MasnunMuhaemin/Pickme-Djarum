@@ -11,10 +11,11 @@ use App\Http\Controllers\Participant\RewardController;
 use App\Http\Controllers\Participant\ScanController;
 use App\Http\Controllers\Participant\SupportController;
 use App\Http\Controllers\Participant\VoucherController;
+use App\Support\Domains;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
-Route::prefix('participant')->middleware('fingerprint')->name('participant.')->group(function () {
+Route::prefix(Domains::prefix('participant'))->middleware('fingerprint')->name('participant.')->group(function () {
     Route::get('/', [HomeController::class, 'show'])->name('home');
 
     Route::get('scan', [ScanController::class, 'show'])->name('scan');
@@ -41,6 +42,8 @@ Route::prefix('participant')->middleware('fingerprint')->name('participant.')->g
         Route::middleware(['consented', 'student', 'claim-open'])->group(function () {
             Route::get('foto', [ClaimController::class, 'showPhoto'])->name('foto');
             Route::post('foto', [ClaimController::class, 'storePhoto'])->name('foto.store');
+            // Cek cepat QR bungkus rokok sebelum foto dikirim; dibatasi supaya kode tidak bisa ditebak beruntun.
+            Route::post('qr-bungkus', [ClaimController::class, 'checkPack'])->middleware('throttle:30,1')->name('qr-bungkus');
             Route::get('slot', [ClaimController::class, 'showSlot'])->name('slot');
             Route::post('slot', [ClaimController::class, 'submitCode'])->name('slot.store');
         });
@@ -60,8 +63,6 @@ Route::prefix('participant')->middleware('fingerprint')->name('participant.')->g
         Route::get('nomor-tujuan/{voucherId?}', [GiftController::class, 'showDestination'])->name('nomor-tujuan');
         Route::post('nomor-tujuan/{voucherId?}', [GiftController::class, 'storeDestination'])->name('nomor-tujuan.store');
         Route::get('hadiah-barang/{giftId}', [GiftController::class, 'show'])->whereNumber('giftId')->name('hadiah-barang');
-        Route::get('alamat/{giftId?}', [GiftController::class, 'showAddress'])->name('alamat');
-        Route::post('alamat/{giftId?}', [GiftController::class, 'storeAddress'])->name('alamat.store');
     });
     Route::get('terima-kasih', fn () => Inertia::render('participant/terima-kasih'))->name('terima-kasih');
 

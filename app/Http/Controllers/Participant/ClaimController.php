@@ -12,13 +12,17 @@ use App\Models\Participant;
 use App\Models\Voucher;
 use App\Services\ClaimFlagService;
 use App\Services\ClaimVerificationService;
+use App\Services\DeviceService;
+use App\Services\PackCodeService;
 use App\Services\PhotoService;
 use App\Services\RewardCreationService;
 use App\Services\SlotAssignmentService;
 use App\Support\RewardPresenter;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -31,7 +35,9 @@ class ClaimController extends Controller
 
     private function outletCode(Request $request): string
     {
-        return strtoupper((string) ($request->input('outlet') ?: $request->session()->get('claim_outlet') ?: 'W07'));
+        // Warung hasil scan QR papan (sesi) diutamakan: isian dari HP tidak bisa memindahkan klaim ke warung lain,
+        // sehingga QR bungkus yang terikat warung tidak bisa dipakai tanpa memindai papan warung itu.
+        return strtoupper((string) ($request->session()->get('claim_outlet') ?: $request->input('outlet') ?: 'W07'));
     }
 
     /** Batas klaim harian per peserta; klaim yang ditolak tidak dihitung. */
@@ -39,7 +45,7 @@ class ClaimController extends Controller
     {
         $id = $request->session()->get('participant_id');
 
-        $limit = (int) config('participant.daily_claim_limit');
+        $limit = Participant::dailyClaimLimit();
 
         return $id && $limit > 0 && Participant::claimsTodayOf($id) >= $limit;
     }
@@ -53,7 +59,7 @@ class ClaimController extends Controller
         }
         $outlet = Outlet::with('board')->where('code', $this->outletCode($request))->first();
         if ($outlet && ! $outlet->board->slots()->where('status', 'empty')->exists()) {
-            return to_route('participant.home')->withErrors(['full' => 'Papan ini sudah penuh. Coba klaim di titik lain.']);
+            return to_route('participant.home')->withErrors(['full' => 'Kartu di warung ini sudah habis. Coba klaim di warung lain.']);
         }
 
         $openedAt = now();
@@ -62,7 +68,30 @@ class ClaimController extends Controller
         return Inertia::render('participant/foto', [
             'outlet' => $this->outletCode($request),
             'openedAt' => $openedAt->format('H:i:s'),
+            // Admin bisa mematikan wajib QR produk per warung (QR produk > Per warung): cukup foto produk.
+            'packRequired' => ! $outlet || PackCodeService::requiredAt($outlet),
             'claim' => null,
+        ]);
+    }
+
+    /**
+     * Cek QR bungkus rokok (tanpa foto) untuk notifikasi cepat di layar foto. Pengecekan final tetap di storePhoto.
+     * Setiap percobaan dicatat, termasuk "tidak terbaca" dari HP.
+     */
+    public function checkPack(Request $request, PackCodeService $packs): JsonResponse
+    {
+        $data = $request->validate(['code' => ['nullable', 'string', 'max:500']]);
+        $outlet = Outlet::where('code', $this->outletCode($request))->firstOrFail();
+        $participant = $this->participant($request);
+        [$state, $pack] = $packs->check($data['code'] ?? null, $outlet, $participant, reserve: true);
+        $packs->record($state, $participant, $outlet, $data['code'] ?? null, null, $request->input('device_id'));
+
+        return response()->json([
+            'state' => $state,
+            'message' => $state === 'wrong_outlet'
+                ? PackCodeService::MESSAGES['wrong_outlet'].' Produk ini dari warung '.$pack?->outlet?->code.'.'
+                : PackCodeService::MESSAGES[$state],
+            'code' => $pack?->code,
         ]);
     }
 
@@ -72,6 +101,8 @@ class ClaimController extends Controller
         PhotoService $photos,
         SlotAssignmentService $slots,
         ClaimFlagService $flagger,
+        DeviceService $devices,
+        PackCodeService $packs,
     ): RedirectResponse {
         $participant = $this->participant($request);
         // Dicek lagi di sini supaya batas tidak bisa dilewati dengan mengirim foto langsung.
@@ -82,17 +113,66 @@ class ClaimController extends Controller
         $openedAt = $request->session()->pull('photo_opened_at');
         $openedAt = $openedAt ? Carbon::parse($openedAt) : null;
 
-        $claim = $slots->createClaim($participant, $outlet);
+        // QR bungkus rokok wajib (kecuali dimatikan admin untuk warung ini): dipakai di transaksi yang sama
+        // dengan pembuatan klaim (baris kode dikunci).
+        $packRequired = PackCodeService::requiredAt($outlet);
+        $packCode = $packRequired ? $request->input('pack_code') : null;
+        $triedByOthers = $packs->triedByOthers($packCode, $participant);
+
+        // Kunci baris peserta: dua kiriman bersamaan tidak bisa sama-sama lolos batas harian.
+        [$claim, $packState] = DB::transaction(function () use ($request, $slots, $participant, $outlet, $packs, $packCode, $packRequired) {
+            Participant::whereKey($participant->id)->lockForUpdate()->first();
+            if ($this->dailyLimitReached($request)) {
+                return [null, 'limit'];
+            }
+            if (! $packRequired) {
+                return [$slots->createClaim($participant, $outlet), 'ok'];
+            }
+            [$state] = $packs->check($packCode, $outlet, $participant);
+            if ($state !== 'ok') {
+                return [null, $state];
+            }
+            $claim = $slots->createClaim($participant, $outlet);
+            $state = $packs->consume($packCode, $outlet, $participant, $claim);
+            if ($state !== 'ok') {
+                // Kalah cepat dari kiriman lain dengan QR yang sama: batalkan klaim ini.
+                $claim->delete();
+
+                return [null, $state];
+            }
+
+            return [$claim, 'ok'];
+        });
+        if ($packState === 'limit') {
+            return to_route('participant.home')->withErrors(['limit' => 'Batas klaim hari ini tercapai.']);
+        }
+        if ($packRequired) {
+            $packs->record($packState, $participant, $outlet, $packCode, $claim, $request->input('device_id'));
+        }
+        if (! $claim) {
+            return back()->withErrors(['pack_code' => PackCodeService::MESSAGES[$packState]]);
+        }
 
         try {
             $result = $photos->store($claim, $request->file('photo'), $openedAt);
         } catch (\RuntimeException) {
+            // Bungkus peserta tidak boleh hangus karena foto gagal disimpan.
+            $packs->release($claim);
             $claim->delete();
 
             return back()->withErrors(['photo' => 'Foto belum terbaca, coba ambil ulang.']);
         }
 
-        $claim->update(['flag' => Claim::joinFlags($flagger->photoFlags($claim, $result, $openedAt))]);
+        // Catat perangkat yang dipakai saat klaim; klaim dari HP yang juga dipakai akun lain ditandai untuk diperiksa admin.
+        $devices->track($request, $participant, 'claim');
+        $flags = $flagger->photoFlags($claim, $result, $openedAt);
+        if ($devices->sharesDevice($participant)) {
+            $flags[] = 'shared_device';
+        }
+        if ($triedByOthers) {
+            $flags[] = 'pack_tried_by_others';
+        }
+        $claim->update(['flag' => Claim::joinFlags($flags)]);
 
         $assigned = $slots->assignToClaim($claim);
         if (isset($assigned['error'])) {
@@ -124,8 +204,8 @@ class ClaimController extends Controller
                 'claim_code' => $claim->claim_code,
                 'slot' => $claim->slot ? [
                     'position' => $claim->slot->position,
-                    // Kode slot yang ditunjuk selalu ditampilkan, sama di lokal dan production.
-                    'code' => $claim->slot->code,
+                    // Kode tidak dikirim ke HP: peserta membacanya dari kotak gosok di hadiah fisik.
+                    'code' => null,
                 ] : null,
             ] : null,
             'board' => $outlet->board->slots->map(fn ($s) => [
@@ -143,7 +223,7 @@ class ClaimController extends Controller
     ): RedirectResponse {
         $claim = $this->activeDraft($request);
         if (! $claim || ! $claim->slot_id) {
-            return to_route('participant.home')->withErrors(['claim' => 'Klaim tidak ditemukan atau hadiah belum ditunjuk.']);
+            return to_route('participant.home')->withErrors(['claim' => 'Klaim tidak ditemukan atau benefit belum ditunjuk.']);
         }
 
         $result = $verification->submitCode($claim, $form->input('code'));
@@ -170,7 +250,7 @@ class ClaimController extends Controller
             ],
             'capTrail' => $participant->capTrail(),
             'hasMystery' => RewardController::mysteryReward($participant) !== null,
-            'dailyLimit' => (int) config('participant.daily_claim_limit'),
+            'dailyLimit' => Participant::dailyClaimLimit(),
             'adminWhatsapp' => config('participant.admin_whatsapp'),
         ]);
     }

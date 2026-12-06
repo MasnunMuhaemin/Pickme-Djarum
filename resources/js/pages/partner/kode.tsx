@@ -1,5 +1,6 @@
 import { OutlineButton, PrimaryButton } from '@/features/participant/components/ui';
 import { Eyebrow, PartnerPage } from '@/features/partner/partner-page';
+import { mitraUrl } from '@/lib/paths';
 import { router } from '@inertiajs/react';
 import { useState } from 'react';
 
@@ -12,7 +13,7 @@ export default function HasilKode({ code, voucher }: { code: string; voucher: Vo
     return (
         <PartnerPage
             title="Kode valid"
-            back="/mitra"
+            back={mitraUrl()}
             hideNav
             footer={
                 <>
@@ -21,7 +22,7 @@ export default function HasilKode({ code, voucher }: { code: string; voucher: Vo
                         onClick={() =>
                             // replace: setelah tukar, tombol kembali browser tidak membuka lagi kartu kode yang sudah ditukar.
                             router.post(
-                                `/mitra/kode/${code}/tukar`,
+                                mitraUrl(`/kode/${code}/tukar`),
                                 {},
                                 { replace: true, onStart: () => setProcessing(true), onFinish: () => setProcessing(false) },
                             )
@@ -30,7 +31,7 @@ export default function HasilKode({ code, voucher }: { code: string; voucher: Vo
                     >
                         {processing ? 'Menukar...' : 'Tukar sekarang'}
                     </PrimaryButton>
-                    <OutlineButton href="/mitra" className="h-12 text-[15px] font-extrabold">
+                    <OutlineButton href={mitraUrl()} className="h-12 text-[15px] font-extrabold">
                         Batal
                     </OutlineButton>
                 </>

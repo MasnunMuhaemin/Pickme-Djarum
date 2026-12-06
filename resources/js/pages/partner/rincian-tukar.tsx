@@ -1,5 +1,6 @@
 import { PrimaryButton } from '@/features/participant/components/ui';
 import { PartnerPage } from '@/features/partner/partner-page';
+import { mitraUrl } from '@/lib/paths';
 
 type Detail = {
     code: string;
@@ -28,11 +29,11 @@ export default function RincianTukar({ voucher }: { voucher: Detail }) {
     return (
         <PartnerPage
             title="Rincian tukar"
-            back={voucher.week ? `/mitra/rekap/${voucher.week}` : '/mitra/rekap'}
+            back={voucher.week ? mitraUrl(`/rekap/${voucher.week}`) : mitraUrl('/rekap')}
             nav="rekap"
             footer={
                 !voucher.kuota && !voucher.photo_url ? (
-                    <PrimaryButton href={`/mitra/kode/${voucher.code}/foto`} className="h-12 text-[15px] font-extrabold">
+                    <PrimaryButton href={mitraUrl(`/kode/${voucher.code}/foto`)} className="h-12 text-[15px] font-extrabold">
                         Foto bukti
                     </PrimaryButton>
                 ) : undefined

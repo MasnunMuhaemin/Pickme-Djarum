@@ -1,14 +1,12 @@
 import { AuthSheet, type AuthMode } from '@/features/participant/components/auth-sheet';
 import { BackLink, NoticeSheet, OutlineButton, PrimaryButton, Sheet } from '@/features/participant/components/ui';
+import { participantUrl } from '@/lib/paths';
+import { createQrReader } from '@/lib/qr-reader';
 import { Head, router, usePage } from '@inertiajs/react';
 import { Camera, GraduationCap, QrCode } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 type Area = { id: number; name: string };
-
-type Detector = new (options: { formats: string[] }) => {
-    detect: (source: HTMLVideoElement) => Promise<{ rawValue: string }[]>;
-};
 
 export default function Scan({
     modal,
@@ -28,7 +26,7 @@ export default function Scan({
 
     function closeAuth() {
         setAuthMode(null);
-        if (modal) window.history.replaceState({}, '', '/participant/scan');
+        if (modal) window.history.replaceState({}, '', participantUrl('/scan'));
     }
 
     const qrError = (usePage().props.errors as Record<string, string> | undefined)?.qr;
@@ -45,7 +43,7 @@ export default function Scan({
 
     function answer(isStudent: boolean) {
         setAnswering(true);
-        router.post('/participant/mahasiswa', { is_student: isStudent }, { onFinish: () => setAnswering(false) });
+        router.post(participantUrl('/mahasiswa'), { is_student: isStudent }, { onFinish: () => setAnswering(false) });
     }
     const video = useRef<HTMLVideoElement>(null);
     const [cameraOn, setCameraOn] = useState(false);
@@ -62,7 +60,6 @@ export default function Scan({
         let stopped = false;
 
         async function start() {
-            const Detector = (window as unknown as { BarcodeDetector?: Detector }).BarcodeDetector;
             if (!navigator.mediaDevices?.getUserMedia) {
                 setCameraError('Browser tidak mendukung kamera. Buka halaman ini di Chrome atau Safari.');
                 return;
@@ -79,40 +76,7 @@ export default function Scan({
                 return;
             }
 
-            // BarcodeDetector hanya ada di sebagian browser dan di sebagian HP Android ada tetapi tidak membaca.
-            // jsQR selalu dipakai sebagai pembaca cadangan untuk setiap frame.
-            let detector: InstanceType<Detector> | null = null;
-            try {
-                detector = Detector ? new Detector({ formats: ['qr_code'] }) : null;
-            } catch {
-                detector = null;
-            }
-            const jsQR = (await import('jsqr')).default;
-            const canvas = document.createElement('canvas');
-            const ctx = canvas.getContext('2d', { willReadFrequently: true });
-
-            async function readFrame(source: HTMLVideoElement): Promise<string | null> {
-                if (detector) {
-                    try {
-                        const codes = await detector.detect(source);
-                        if (codes[0]?.rawValue) return codes[0].rawValue;
-                    } catch {
-                        detector = null;
-                    }
-                }
-                if (!ctx || !source.videoWidth) return null;
-                // Ambil bagian tengah frame (area bingkai bidik), maksimal 800 px: QR tetap cukup besar untuk
-                // dibaca walau kamera HP beresolusi tinggi, dan tetap ringan.
-                const side = Math.min(source.videoWidth, source.videoHeight);
-                const sx = (source.videoWidth - side) / 2;
-                const sy = (source.videoHeight - side) / 2;
-                const size = Math.min(800, side);
-                canvas.width = size;
-                canvas.height = size;
-                ctx.drawImage(source, sx, sy, side, side, 0, 0, size, size);
-                const image = ctx.getImageData(0, 0, size, size);
-                return jsQR(image.data, size, size, { inversionAttempts: 'attemptBoth' })?.data ?? null;
-            }
+            const readFrame = await createQrReader();
 
             if (stopped) return;
             timer = window.setInterval(async () => {
@@ -122,7 +86,7 @@ export default function Scan({
                     if (value) {
                         window.clearInterval(timer);
                         // preserveState: false agar halaman di-mount ulang dan popup masuk muncul setelah redirect.
-                        router.post('/participant/scan', { code: value }, { preserveScroll: true, preserveState: false });
+                        router.post(participantUrl('/scan'), { code: value }, { preserveScroll: true, preserveState: false });
                     }
                 } catch {
                     // frame belum siap
@@ -148,7 +112,7 @@ export default function Scan({
 
                 <header className="relative z-10 flex h-14 shrink-0 items-center justify-between gap-2 px-4">
                     <BackLink
-                        fallback="/participant"
+                        fallback={participantUrl()}
                         className="text-cream grid size-10 place-items-center rounded-full bg-black/35 backdrop-blur-sm"
                     >
                         <svg
@@ -167,8 +131,8 @@ export default function Scan({
                 </header>
 
                 <div className="relative z-10 px-6 pt-2">
-                    <h1 className="text-[38px] leading-none font-extrabold tracking-tight drop-shadow">Scan QR papan</h1>
-                    <p className="text-cream/80 mt-2 text-[13px] drop-shadow">Arahkan kamera ke QR di papan warung.</p>
+                    <h1 className="text-[38px] leading-none font-extrabold tracking-tight drop-shadow">Scan QR warung</h1>
+                    <p className="text-cream/80 mt-2 text-[13px] drop-shadow">Arahkan kamera ke QR warung.</p>
                 </div>
 
                 <div className="relative flex min-h-0 flex-1 items-center justify-center">
@@ -190,7 +154,7 @@ export default function Scan({
 
                 <div className="relative z-10 flex flex-col items-center px-6 pb-[max(2rem,env(safe-area-inset-bottom))]">
                     <span className="bg-lime text-ink rounded-full px-4 py-1.5 text-[12px] font-extrabold">Titik warung terbaca otomatis</span>
-                    <p className="text-cream/80 mt-4 text-center text-[13px] drop-shadow">Beli rokok dulu, lalu scan QR di papan.</p>
+                    <p className="text-cream/80 mt-4 text-center text-[13px] drop-shadow">Beli produk dulu, lalu scan QR warung.</p>
 
                     {cameraError && (
                         <button
@@ -213,7 +177,7 @@ export default function Scan({
                     </span>
                     <h2 className="mt-4 text-[24px] leading-tight font-extrabold tracking-tight text-[#0b0b0b]">Kamu mahasiswa?</h2>
                     <p className="text-ink-soft mt-1.5 text-[13px] leading-relaxed">
-                        Program ini khusus mahasiswa. Kartu cap dan hadiahnya tetap sama.
+                        Program ini khusus mahasiswa. Kartu cap dan benefitnya tetap sama.
                     </p>
                 </div>
                 <div className="mt-5 space-y-2">
@@ -234,7 +198,7 @@ export default function Scan({
                 stacked
                 title="Program ini hanya untuk mahasiswa"
                 text="Akunmu tercatat bukan mahasiswa, jadi belum bisa ikut klaim. Hubungi admin bila statusnya keliru."
-                primary={{ label: 'Ke beranda', href: '/participant' }}
+                primary={{ label: 'Ke beranda', href: participantUrl() }}
             />
 
             <NoticeSheet
@@ -244,7 +208,7 @@ export default function Scan({
                 icon="!"
                 stacked
                 title="QR tidak dikenal"
-                text={qrError ?? 'QR ini belum terdaftar. Coba papan lain atau minta bantuan admin warung.'}
+                text={qrError ?? 'QR ini belum terdaftar. Coba warung lain atau minta bantuan admin warung.'}
                 primary={{ label: 'Scan ulang' }}
             />
         </div>

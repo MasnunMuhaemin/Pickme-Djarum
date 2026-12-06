@@ -17,12 +17,7 @@ class RegisterRequest extends FormRequest
             'name' => ['required', 'string', 'min:2', 'max:40'],
             'whatsapp' => ['required', 'string', 'regex:/^08[1-9][0-9]{7,10}$/', 'unique:participants,whatsapp'],
             'birth_date' => ['required', 'date', 'before:today'],
-            'area_id' => ['required', 'exists:areas,id'],
-            'travel_band' => ['required', 'in:'.implode(',', array_keys(config('participant.travel_bands')))],
-            // Lokasi kos opsional dari GPS. Nilai yang tidak valid tidak menggagalkan pendaftaran; disaring di controller.
-            'kos_lat' => ['nullable'],
-            'kos_lng' => ['nullable'],
-            'akurasi' => ['nullable'],
+            'area_id' => ['required', 'exists:areas,id,active,1'],
             'pin' => ['required', 'digits:4', 'confirmed', function (string $attribute, mixed $value, \Closure $fail) {
                 if (self::isWeakPin((string) $value)) {
                     $fail('PIN harus 4 angka dan tidak boleh mudah ditebak.');
@@ -44,8 +39,6 @@ class RegisterRequest extends FormRequest
             'birth_date.date' => 'Tanggal lahir belum valid.',
             'area_id.required' => 'Pilih area kosmu.',
             'area_id.exists' => 'Pilih area kosmu.',
-            'travel_band.required' => 'Pilih lama perjalanan dari kos ke kampus.',
-            'travel_band.in' => 'Pilih lama perjalanan dari kos ke kampus.',
             'pin.digits' => 'PIN harus 4 angka dan tidak boleh mudah ditebak.',
             'pin.confirmed' => 'Ulangi PIN belum sama dengan PIN.',
         ];

@@ -1,5 +1,6 @@
 import { LimePage, useIsLoggedIn } from '@/features/participant/components/lime-page';
 import { OutlineButton } from '@/features/participant/components/ui';
+import { participantUrl } from '@/lib/paths';
 import { router } from '@inertiajs/react';
 import { MessageSquare } from 'lucide-react';
 
@@ -12,7 +13,7 @@ export default function LupaPin({ whatsapp, adminWhatsapp }: { whatsapp?: string
     const link = adminWhatsapp ? `https://wa.me/${adminWhatsapp}?text=${encodeURIComponent(message)}` : null;
 
     return (
-        <LimePage title="Lupa PIN?" back={loggedIn ? '/participant/profil' : undefined} panelClassName="[&>div]:flex [&>div]:flex-col">
+        <LimePage title="Lupa PIN?" back={loggedIn ? participantUrl('/profil') : undefined} panelClassName="[&>div]:flex [&>div]:flex-col">
             <h2 className="text-[26px] leading-tight font-extrabold tracking-tight text-[#0b0b0b]">Admin bantu buatkan PIN sementara.</h2>
             <p className="text-ink-soft mt-2 text-[14px] leading-relaxed">
                 Hubungi admin lewat nomor WhatsApp yang kamu pakai saat daftar. PIN sementara dipakai sekali untuk masuk, lalu kamu membuat PIN baru.
@@ -33,7 +34,7 @@ export default function LupaPin({ whatsapp, adminWhatsapp }: { whatsapp?: string
             <div className="mt-auto space-y-2 pt-8">
                 {/* Sudah masuk: kembali lewat chevron atau navbar, tanpa tombol tambahan. */}
                 {!loggedIn && (
-                    <OutlineButton href="/participant/masuk" className="border-ink h-14 border-2 text-[16px] font-extrabold">
+                    <OutlineButton href={participantUrl('/masuk')} className="border-ink h-14 border-2 text-[16px] font-extrabold">
                         Kembali ke masuk
                     </OutlineButton>
                 )}
@@ -43,7 +44,7 @@ export default function LupaPin({ whatsapp, adminWhatsapp }: { whatsapp?: string
                         target="_blank"
                         rel="noopener noreferrer"
                         // Permintaan dicatat untuk admin bila nomornya diketahui.
-                        onClick={() => whatsapp && router.post('/participant/lupa-pin', { whatsapp }, { preserveScroll: true })}
+                        onClick={() => whatsapp && router.post(participantUrl('/lupa-pin'), { whatsapp }, { preserveScroll: true })}
                         className="bg-lime text-ink flex h-14 w-full items-center justify-center gap-2 rounded-full text-[16px] font-extrabold shadow-sm transition active:scale-[0.99]"
                     >
                         <MessageSquare className="size-5" /> Hubungi admin

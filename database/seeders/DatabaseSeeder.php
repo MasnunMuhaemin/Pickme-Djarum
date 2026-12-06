@@ -21,5 +21,7 @@ class DatabaseSeeder extends Seeder
         $this->call(MysteryPrizeSeeder::class);
         $this->call(DemoOutletMapSeeder::class);
         $this->call(DemoMapSeeder::class);
+        // QR bungkus rokok per warung (setelah semua warung demo dibuat).
+        $this->call(DemoPackCodeSeeder::class);
     }
 }

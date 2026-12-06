@@ -2,6 +2,7 @@ import { PrimaryButton } from '@/features/participant/components/ui';
 import { RewardImage, VoucherArt } from '@/features/participant/components/voucher-art';
 import { type Reward } from '@/features/participant/rewards';
 import ParticipantLayout from '@/layouts/participant-layout';
+import { participantUrl } from '@/lib/paths';
 import { ExternalLink, MapPin } from 'lucide-react';
 import { useState } from 'react';
 
@@ -25,7 +26,7 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * Detail hadiah (desain "Voucher"): header lime dengan status, gambar voucher, kartu kode hitam berlubang tiket,
+ * Detail benefit (desain "Voucher"): header lime dengan status, gambar voucher, kartu kode hitam berlubang tiket,
  * lalu rincian. Hadiah tanpa kode (token, pulsa/kuota, bensin) menampilkan ikon dan statusnya.
  */
 export default function VoucherPage({ voucher, reward }: { voucher: VoucherData; reward: Reward }) {
@@ -44,7 +45,7 @@ export default function VoucherPage({ voucher, reward }: { voucher: VoucherData;
     }
 
     return (
-        <ParticipantLayout title="Detail hadiah" nav="hadiah">
+        <ParticipantLayout title="Detail benefit" nav="hadiah">
             <div className="lime-hero relative px-5 pt-4 pb-14 md:px-8 md:pt-6">
                 <img
                     src="/images/gurita.webp"
@@ -52,7 +53,7 @@ export default function VoucherPage({ voucher, reward }: { voucher: VoucherData;
                     aria-hidden
                     className="pointer-events-none absolute right-3 bottom-[8px] z-10 w-[27%] max-w-[150px] select-none md:right-8 md:w-[22%]"
                 />
-                {/* Tanpa chevron: halaman ini sudah punya tombol "Kembali ke Hadiahku". */}
+                {/* Tanpa chevron: halaman ini sudah punya tombol "Kembali ke Benefitku". */}
                 <div className="relative flex items-center justify-end gap-2">
                     <span className="text-cream rounded-full bg-[#0b0b0b] px-3.5 py-1.5 text-[12px] font-extrabold">{reward.status_label}</span>
                 </div>
@@ -129,8 +130,8 @@ export default function VoucherPage({ voucher, reward }: { voucher: VoucherData;
                               : 'Admin akan menghubungi kamu lewat WhatsApp. Pastikan nomormu aktif.'}
                     </p>
 
-                    <PrimaryButton href="/participant/hadiah" className="mt-4 h-13 text-[15px] font-extrabold">
-                        Kembali ke Hadiahku
+                    <PrimaryButton href={participantUrl('/hadiah')} className="mt-4 h-13 text-[15px] font-extrabold">
+                        Kembali ke Benefitku
                     </PrimaryButton>
                 </div>
             </div>

@@ -2,10 +2,11 @@
 
 use App\Http\Controllers\Partner\PartnerAuthController;
 use App\Http\Controllers\Partner\PartnerPortalController;
+use App\Support\Domains;
 use Illuminate\Support\Facades\Route;
 
 // Halaman mitra (PRD bagian 12): alamat terpisah dari peserta dan admin, masuk dengan PIN mitra.
-Route::prefix('mitra')->name('mitra.')->group(function () {
+Route::prefix(Domains::prefix('partner'))->name('mitra.')->group(function () {
     Route::get('masuk', [PartnerAuthController::class, 'show'])->name('masuk');
     Route::post('masuk', [PartnerAuthController::class, 'login'])->name('masuk.store');
     Route::post('keluar', [PartnerAuthController::class, 'logout'])->name('keluar');

@@ -1,6 +1,7 @@
 import { LimePage } from '@/features/participant/components/lime-page';
 import { RejectedCap } from '@/features/participant/components/ui';
 import { type CapMark, capSlots, type Reward, STAR, useMysteryReady } from '@/features/participant/rewards';
+import { participantUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Link, usePage } from '@inertiajs/react';
 import { Check, Crown, Gift, MessageSquare } from 'lucide-react';
@@ -10,11 +11,6 @@ type Prize = 'golden_slot' | 'limited_edition' | null;
 type LeaderRow = { rank: number; name: string; caps: number; prize: Prize; is_me: boolean };
 type Position = { rank: number; caps: number; prize: Prize } | null;
 type Tab = 'total' | 'weekly';
-
-const prizeBadge: Record<Exclude<Prize, null>, { label: string; className: string }> = {
-    golden_slot: { label: 'Golden hadiah', className: 'bg-lime text-[#0b0b0b]' },
-    limited_edition: { label: 'Limited edition', className: 'bg-[#e9e2bf] text-[#0b0b0b]' },
-};
 
 /** Kartu cap hitam seperti desain: angka besar, sobekan tiket, 10 lingkaran cap, dan status mystery gift. */
 function CapCard({
@@ -77,7 +73,7 @@ function CapCard({
                             </span>
                         );
                         return mysteryReady ? (
-                            <Link key={number} href="/participant/mystery-gift" aria-label="Klaim mystery gift">
+                            <Link key={number} href={participantUrl('/mystery-gift')} aria-label="Klaim mystery gift">
                                 {circle}
                             </Link>
                         ) : (
@@ -126,9 +122,9 @@ function CapCard({
 
             <div className="relative mt-5">
                 {mysteryReady ? (
-                    <Link href="/participant/mystery-gift" className="flex flex-wrap items-center gap-2.5 text-[13px] font-semibold">
-                        <span className="bg-lime text-ink rounded-full px-3 py-1.5 text-[12px] font-extrabold">Siap diklaim</span>
-                        ketuk hadiah untuk klaim mystery gift
+                    <Link href={participantUrl('/mystery-gift')} className="flex flex-wrap items-center gap-2.5 text-[13px] font-semibold">
+                        <span className="bg-lime text-ink rounded-full px-3 py-1.5 text-[12px] font-extrabold">Siap diklaim.</span>
+                        Ketuk ikon untuk klaim mystery gift
                     </Link>
                 ) : (
                     <p className="text-cream/80 text-[13px] font-semibold">
@@ -355,16 +351,6 @@ export default function Kartu({
                                     {row.name.trim().charAt(0).toUpperCase() || '?'}
                                 </span>
                                 <p className="min-w-0 flex-1 truncate text-[16px] font-extrabold">{row.is_me ? `Kamu · ${row.name}` : row.name}</p>
-                                {row.prize && (
-                                    <span
-                                        className={cn(
-                                            'shrink-0 rounded-full px-2.5 py-1 text-[11px] font-extrabold',
-                                            prizeBadge[row.prize].className,
-                                        )}
-                                    >
-                                        {prizeBadge[row.prize].label}
-                                    </span>
-                                )}
                                 <span className="shrink-0 text-right text-[16px] font-extrabold">{row.caps} cap</span>
                             </div>
                         ))}
@@ -394,8 +380,8 @@ export default function Kartu({
                 </div>
 
                 <p className="text-ink-soft mt-3 text-[12px] leading-relaxed">
-                    10 teratas dapat merchandise limited edition, 4 teratas dapat golden hadiah Laga Kosan. Urutan: cap terbanyak, lalu yang lebih
-                    dulu mencapai jumlah itu.
+                    10 teratas dapat merchandise limited edition, 4 teratas dapat tiket Laga Kosan. Urutan: cap terbanyak, lalu yang lebih dulu
+                    mencapai jumlah itu.
                 </p>
             </section>
 
@@ -411,7 +397,7 @@ export default function Kartu({
                     </span>
                     <span className="min-w-0 flex-1">
                         <span className="block text-[14px] font-extrabold">Mau dapat update?</span>
-                        <span className="text-ink-soft block text-[12px] leading-snug">Masuk grup WhatsApp untuk info hadiah dan acara</span>
+                        <span className="text-ink-soft block text-[12px] leading-snug">Masuk grup WhatsApp untuk info benefit dan acara</span>
                     </span>
                     <span className="text-lime shrink-0 rounded-full bg-[#0b0b0b] px-4 py-2.5 text-[13px] font-extrabold">Masuk grup</span>
                 </a>

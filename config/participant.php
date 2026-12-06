@@ -4,13 +4,13 @@
  * Parameter program peserta (PRD bagian 3). Semua angka bisa diubah lewat .env tanpa mengubah kode.
  */
 return [
-    'min_age' => (int) env('PARTICIPANT_MIN_AGE', 21),
+    'min_age' => (int) env('PARTICIPANT_MIN_AGE', 18),
 
     // Penahanan slot yang ditunjuk (PRD bagian 18, usulan 30 menit).
     'slot_hold_minutes' => (int) env('SLOT_HOLD_MINUTES', 30),
 
-    'consent_version' => '1.0-2026-11-16',
-    'consent_body' => 'Data peserta dipakai untuk menjalankan program, memeriksa bukti pembelian, menentukan hadiah, dan mengirim hadiah ke nomor tujuan atau alamat. Data tidak dijual. Admin Si Pemburu dan warung terkait dapat melihat klaim untuk pemeriksaan. Peserta dapat meminta penghapusan data dengan menghubungi admin.',
+    'consent_version' => '1.1-2026-12-04',
+    'consent_body' => 'Data peserta dipakai untuk menjalankan program, memeriksa bukti pembelian, menentukan benefit, dan mengirim benefit ke nomor tujuan atau alamat. Data tidak dijual. Admin Si Pemburu dan warung terkait dapat melihat klaim untuk pemeriksaan. Peserta dapat meminta penghapusan data dengan menghubungi admin.',
 
     // Nilai hadiah (rupiah) yang ditampilkan di halaman Hadiahku.
     'prize_values' => [
@@ -39,6 +39,8 @@ return [
 
     // Batas klaim per nomor per hari (PRD FR batas klaim harian). Klaim yang ditolak tidak dihitung. 0 = tanpa batas.
     'daily_claim_limit' => (int) env('DAILY_CLAIM_LIMIT', 2),
+    // Saklar batas klaim harian: 0 = batas tidak berlaku, angka batas di atas tetap tersimpan.
+    'daily_claim_limit_enabled' => (int) env('DAILY_CLAIM_LIMIT_ENABLED', 1),
 
     // Masa berlaku voucher sejak dikirim, dihitung dari sent_at (jika ada) atau created_at. 0 = tanpa kadaluarsa.
     'voucher_expiry_days' => (int) env('VOUCHER_EXPIRY_DAYS', 0),

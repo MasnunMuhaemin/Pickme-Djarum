@@ -1,5 +1,6 @@
 import { Input, PrimaryButton, Sheet } from '@/features/participant/components/ui';
 import { Eyebrow, PartnerPage } from '@/features/partner/partner-page';
+import { mitraUrl } from '@/lib/paths';
 import type { VoucherCard } from '@/pages/partner/kode';
 import { useForm } from '@inertiajs/react';
 import { Check } from 'lucide-react';
@@ -29,7 +30,7 @@ export default function CekKode({ result = null, redeemed = null }: { result?: R
 
     function submit(e: FormEvent) {
         e.preventDefault();
-        form.post('/mitra/cek');
+        form.post(mitraUrl('/cek'));
     }
 
     /** Tutup popup, kosongkan isian, lalu siap mengetik kode berikutnya. */
@@ -92,7 +93,7 @@ export default function CekKode({ result = null, redeemed = null }: { result?: R
                             Layani {done.holder}: {done.title.replace(/^Voucher /, '')} {done.value}. Lalu foto produk yang diberikan sebagai bukti.
                             Kode {done.code} tidak bisa ditukar lagi.
                         </p>
-                        <PrimaryButton href={`/mitra/kode/${done.code}/foto`} className="mt-4 h-12 text-[15px] font-extrabold">
+                        <PrimaryButton href={mitraUrl(`/kode/${done.code}/foto`)} className="mt-4 h-12 text-[15px] font-extrabold">
                             Foto bukti
                         </PrimaryButton>
                     </div>

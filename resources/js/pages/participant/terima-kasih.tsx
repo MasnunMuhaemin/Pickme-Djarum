@@ -1,6 +1,7 @@
 import { Badge, OutlineButton, PageHeader } from '@/features/participant/components/ui';
 import ParticipantLayout from '@/layouts/participant-layout';
 import { useCaps } from '@/lib/participant';
+import { participantUrl } from '@/lib/paths';
 import { Check } from 'lucide-react';
 
 export default function TerimaKasih() {
@@ -16,14 +17,14 @@ export default function TerimaKasih() {
                     </span>
                     <h2 className="mt-4 text-2xl font-extrabold tracking-tight text-[#0b0b0b]">Terima kasih!</h2>
                     <p className="text-ink-soft mt-1 max-w-[260px] text-[11px] leading-relaxed">
-                        Klaim kamu sudah kami terima. Admin akan memproses hadiahnya.
+                        Klaim kamu sudah kami terima. Admin akan memproses benefitnya.
                     </p>
                 </div>
 
                 <div className="border-ink/10 bg-cream-soft rounded-2xl border p-4">
                     <div className="space-y-2.5 text-[11px]">
                         <div className="flex justify-between">
-                            <span className="text-ink-soft">Hadiah</span>
+                            <span className="text-ink-soft">Benefit</span>
                             <span className="font-bold">Stiker</span>
                         </div>
                         <div className="flex justify-between">
@@ -35,18 +36,18 @@ export default function TerimaKasih() {
                             <span className="font-bold">Alamat terdaftar</span>
                         </div>
                         <div className="flex justify-between">
-                            <span className="text-ink-soft">Papan</span>
+                            <span className="text-ink-soft">Warung</span>
                             <span className="font-bold">W07</span>
                         </div>
                         <div className="flex justify-between">
-                            <span className="text-ink-soft">Hadiah kamu</span>
+                            <span className="text-ink-soft">Benefit kamu</span>
                             <span className="font-bold">C3</span>
                         </div>
                     </div>
                 </div>
 
                 <div className="mt-6 space-y-2">
-                    <OutlineButton href="/participant/kartu">Lihat kartu cap</OutlineButton>
+                    <OutlineButton href={participantUrl('/kartu')}>Lihat kartu cap</OutlineButton>
                 </div>
             </div>
         </ParticipantLayout>

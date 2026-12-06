@@ -13,7 +13,7 @@ class EnsurePartner
     public function handle(Request $request, Closure $next): Response
     {
         $id = $request->session()->get('partner_id');
-        if (! $id || ! Partner::whereKey($id)->where('status', 'active')->exists()) {
+        if (! $id || ! Partner::whereKey($id)->where('status', 'active')->whereNull('archived_at')->exists()) {
             $request->session()->forget('partner_id');
 
             return to_route('mitra.masuk');

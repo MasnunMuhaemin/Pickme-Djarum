@@ -7,9 +7,12 @@ use App\Models\Area;
 use App\Models\Board;
 use App\Models\Claim;
 use App\Models\ClaimPhoto;
+use App\Models\DeviceEvent;
 use App\Models\Gift;
 use App\Models\MysteryPrize;
 use App\Models\Outlet;
+use App\Models\PackCode;
+use App\Models\PackScan;
 use App\Models\Participant;
 use App\Models\Partner;
 use App\Models\PartnerPayout;
@@ -19,6 +22,8 @@ use App\Models\User;
 use App\Models\Voucher;
 use App\Models\VoucherType;
 use App\Services\RewardCreationService;
+use App\Services\DeviceService;
+use App\Services\PackCodeService;
 use App\Services\SlotPrizeService;
 use App\Support\ActivityLogger;
 use App\Support\ProgramParameters;
@@ -88,7 +93,7 @@ class AdminPanelTest extends TestCase
         }
 
         $this->actingAs($this->admin);
-        foreach (['/admin', '/admin/antrean-foto', '/admin/pemenuhan', '/admin/pemenuhan?tab=bensin', '/admin/pemenuhan?tab=barang',
+        foreach (['/admin', '/admin/antrean-foto', '/admin/semua-klaim', '/admin/pemenuhan', '/admin/pemenuhan?tab=bensin', '/admin/pemenuhan?tab=barang',
             '/admin/kirim-voucher', '/admin/peringkat', '/admin/papan', '/admin/pembayaran',
             '/admin/master-data/warung', '/admin/master-data/area', '/admin/master-data/mitra', '/admin/master-data/jenis-voucher',
             '/admin/pengaturan', '/admin/log', '/admin/pengguna', '/admin/pengguna?tab=peserta'] as $url) {
@@ -146,6 +151,27 @@ class AdminPanelTest extends TestCase
         $this->post("/admin/pemenuhan/token/{$voucher->id}/berhasil", ['reference' => 'REF-001'])->assertRedirect();
         $this->assertSame('sent', $voucher->fresh()->status);
         $this->assertSame('REF-001', $voucher->fresh()->reference);
+
+        // Token yang sudah berhasil tidak hilang: pindah ke Riwayat dengan admin dan nomor referensinya.
+        $this->get('/admin/pemenuhan?tab=token')->assertInertia(fn ($page) => $page
+            ->where('view', 'antrean')->where('rows.token', fn ($rows) => collect($rows)->doesntContain('id', $voucher->id)));
+        $this->get('/admin/pemenuhan?tab=token&lihat=riwayat')->assertInertia(fn ($page) => $page
+            ->where('view', 'riwayat')
+            ->where('historyCounts.token', 1)
+            ->where('rows.token.0.id', $voucher->id)
+            ->where('rows.token.0.label', 'Token terkirim')
+            ->where('rows.token.0.processed.by', $this->admin->name)
+            ->where('rows.token.0.processed.action', 'Menandai token berhasil')
+            ->where('rows.token.0.processed.reference', 'REF-001'));
+        // Item yang dibantu admin (nomor diperbaiki) tercatat di Riwayat tab Perlu bantuan.
+        Voucher::whereKey($voucher->id)->update(['status' => 'needs_admin']);
+        $this->post("/admin/pemenuhan/bantuan/{$voucher->id}", ['destination' => '98765432100'])->assertRedirect();
+        $this->get('/admin/pemenuhan?tab=bantuan&lihat=riwayat')->assertInertia(fn ($page) => $page
+            ->where('rows.bantuan.0.id', $voucher->id)
+            ->where('rows.bantuan.0.processed.action', 'Memperbaiki nomor tujuan'));
+        $csv = $this->get('/admin/pemenuhan/ekspor?lihat=riwayat')->streamedContent();
+        $this->assertStringContainsString('Memperbaiki nomor tujuan', $csv);
+        $this->assertStringContainsString($this->admin->name, $csv);
     }
 
     public function test_fuel_and_goods_fulfilment_flow(): void
@@ -162,10 +188,21 @@ class AdminPanelTest extends TestCase
 
         $goodsClaim = $this->rewardedClaim('merch', $this->participant('081200000002'));
         $gift = Gift::where('claim_id', $goodsClaim->id)->firstOrFail();
+        $this->assertSame('done', $gift->status); // diambil di warung
+        // Data lama yang menunggu alamat tetap bisa diproses admin.
+        $gift->update(['status' => 'pending_address']);
         $this->post("/admin/pemenuhan/barang/{$gift->id}/kirim")->assertStatus(422); // belum ada alamat
         $gift->update(['status' => 'ready_to_ship', 'area' => 'Sukapura', 'address' => 'Jl. Contoh 1']);
         $this->post("/admin/pemenuhan/barang/{$gift->id}/kirim")->assertRedirect();
         $this->post("/admin/pemenuhan/barang/{$gift->id}/selesai")->assertRedirect();
+
+        // Bensin yang sudah diserahkan dan barang yang sudah diterima pindah dari antrean ke Riwayat.
+        $this->get('/admin/pemenuhan?tab=bensin')->assertInertia(fn ($page) => $page->where('rows.bensin', []));
+        $this->get('/admin/pemenuhan?tab=bensin&lihat=riwayat')->assertInertia(fn ($page) => $page
+            ->where('rows.bensin.0.id', $fuel->id)->where('rows.bensin.0.processed.action', 'Mencatat serah terima'));
+        $this->get('/admin/pemenuhan?tab=barang')->assertInertia(fn ($page) => $page->where('rows.barang', []));
+        $this->get('/admin/pemenuhan?tab=barang&lihat=riwayat')->assertInertia(fn ($page) => $page
+            ->where('rows.barang.0.id', $gift->id)->where('rows.barang.0.processed.action', 'Menandai selesai diterima'));
         $this->assertSame('done', $gift->fresh()->status);
         $this->assertNotNull($gift->fresh()->shipped_at);
     }
@@ -178,6 +215,15 @@ class AdminPanelTest extends TestCase
         $voucher = $claim->fresh()->voucher;
 
         $this->get('/admin/kirim-voucher')->assertInertia(fn ($page) => $page->where('rows.0.code', $voucher->code));
+
+        // Teks pesan WhatsApp diatur di Pengaturan; penanda {kode} dan {nama} diganti data peserta.
+        $this->post('/admin/pengaturan/pesan-wa', ['templates' => ['voucher_dispatch' => 'Hai {nama}, kode kamu {kode} ya']])->assertSessionHasNoErrors();
+        $this->get('/admin/pengaturan')->assertInertia(fn ($page) => $page->where('waTemplates', fn ($t) => collect($t)->firstWhere('key', 'voucher_dispatch')['text'] === 'Hai {nama}, kode kamu {kode} ya'));
+        $this->get('/admin/kirim-voucher')->assertInertia(fn ($page) => $page->where('rows.0.wa', fn ($url) => str_contains(urldecode($url), "kode kamu {$voucher->code} ya")));
+        // Dikosongkan: kembali ke teks bawaan.
+        $this->post('/admin/pengaturan/pesan-wa', ['templates' => ['voucher_dispatch' => '']]);
+        $this->get('/admin/kirim-voucher')->assertInertia(fn ($page) => $page->where('rows.0.wa', fn ($url) => str_contains(urldecode($url), "Kode voucher: {$voucher->code}")));
+
         $this->post("/admin/kirim-voucher/{$voucher->id}/terkirim")->assertRedirect();
         $this->assertNotNull($voucher->fresh()->sent_at);
 
@@ -313,6 +359,348 @@ class AdminPanelTest extends TestCase
         $this->assertStringContainsString('Menutup peringkat', $response->streamedContent());
     }
 
+    public function test_roles_limit_changes_exports_and_admin_accounts(): void
+    {
+        $viewer = User::factory()->create(['is_admin' => true, 'role' => 'viewer']);
+        $operator = User::factory()->create(['is_admin' => true, 'role' => 'operator']);
+
+        // Viewer: boleh membuka halaman, tombol aksi disembunyikan, tidak boleh mengubah atau mengekspor.
+        $this->actingAs($viewer)->get('/admin/semua-klaim')->assertOk()->assertInertia(fn ($page) => $page->where('admin.canManage', false));
+        $this->post('/admin/peringkat/tutup', ['confirm' => true])->assertForbidden();
+        $this->get('/admin/semua-klaim/ekspor')->assertForbidden();
+
+        // Operator: export tercatat di log, tapi tidak bisa mengubah akun admin lain.
+        $this->actingAs($operator)->get('/admin/pemenuhan/ekspor?dari=2026-01-01')->assertOk();
+        $this->assertTrue(ActivityLog::where('action', 'data.exported')->where('actor_id', $operator->id)->exists());
+        $this->put("/admin/pengguna/admin/{$this->admin->id}", ['name' => 'x', 'email' => 'x@x.id', 'password' => 'takeover123'])->assertForbidden();
+
+        // Nomor WA tampil lengkap untuk operator (halaman dan export), tersamar untuk viewer.
+        $this->participant('081234567890');
+        $this->assertStringContainsString('081234567890', $this->get('/admin/pengguna/ekspor')->streamedContent());
+        $this->get('/admin/pengguna?tab=peserta')->assertInertia(fn ($page) => $page->where('participants', fn ($rows) => collect($rows)->contains('whatsapp', '081234567890')));
+        $this->actingAs($viewer)->get('/admin/pengguna?tab=peserta')->assertInertia(fn ($page) => $page
+            ->where('participants', fn ($rows) => collect($rows)->contains('whatsapp', '0812••••7890') && ! collect($rows)->contains('whatsapp', '081234567890')));
+        $this->actingAs($this->admin);
+        $this->get('/admin/semua-klaim/ekspor?warung=1')->assertOk();
+
+        // Super admin tidak bisa menurunkan perannya sendiri.
+        $this->put("/admin/pengguna/admin/{$this->admin->id}", ['name' => 'A', 'email' => $this->admin->email, 'password' => null, 'role' => 'viewer']);
+        $this->assertSame('super_admin', $this->admin->fresh()->role);
+    }
+
+    public function test_archive_stops_claims_and_partner_login_and_used_prizes_stay(): void
+    {
+        $this->actingAs($this->admin);
+        $outlet = Outlet::where('code', 'W07')->firstOrFail();
+        $this->assertTrue($outlet->isActive());
+        $this->put("/admin/master-data/titik/{$outlet->id}/arsip")->assertRedirect();
+        $this->assertFalse($outlet->fresh()->isActive());
+
+        // Warung terarsip tidak ikut angka program berjalan.
+        $live = Outlet::whereNull('archived_at')->count();
+        $this->get('/admin')->assertInertia(fn ($page) => $page
+            ->where('topOutlets', fn ($rows) => collect($rows)->doesntContain('code', 'W07'))
+            ->where('admin.outlets', fn ($rows) => count($rows) === $live && collect($rows)->doesntContain('code', 'W07')));
+        $this->get('/admin/generator')->assertInertia(fn ($page) => $page->where('checks.outlets', $live));
+
+        $partner = Partner::create(['name' => 'Arsip', 'type' => 'umum', 'pin_hash' => Hash::make('7531'), 'status' => 'active']);
+        $this->put("/admin/master-data/mitra/{$partner->id}/arsip")->assertRedirect();
+        $this->post('/mitra/masuk', ['pin' => '7531'])->assertSessionHasErrors('pin');
+
+        $prize = MysteryPrize::create(['name' => 'Kuota', 'fulfillment' => 'topup', 'value' => 10000, 'stock' => 5, 'given' => 1, 'active' => true]);
+        $this->delete("/admin/mystery-gift/hadiah/{$prize->id}")->assertSessionHasErrors('prize');
+        $this->assertModelExists($prize);
+    }
+
+    public function test_data_tables_sort_filter_and_export_what_is_shown(): void
+    {
+        $this->actingAs($this->admin);
+        $a = $this->participant('081200000011');
+        $a->update(['name' => 'Ani']);
+        $b = $this->participant('081200000012');
+        $b->update(['name' => 'Budi', 'blocked_at' => now(), 'blocked_reason' => 'Uji', 'is_student' => false]);
+        $first = $this->rewardedClaim('voucher', $a, VoucherType::where('fulfillment', 'mitra')->value('id'));
+        $second = $this->rewardedClaim('voucher', $b);
+
+        // Semua klaim: urut per kolom (server), dan export mengikuti urutan yang sama.
+        $codes = fn ($dir) => collect($this->get("/admin/semua-klaim?sort=participant&dir={$dir}")->viewData('page')['props']['claims']['data'])->pluck('participant')->all();
+        $this->assertSame(['Ani', 'Budi'], $codes('asc'));
+        $this->assertSame(['Budi', 'Ani'], $codes('desc'));
+        $csv = $this->get('/admin/semua-klaim/ekspor?sort=participant&dir=desc')->streamedContent();
+        $this->assertTrue(strpos($csv, 'Budi') < strpos($csv, 'Ani'));
+
+        // Peserta: filter status/mahasiswa dan export sesuai filter.
+        $this->get('/admin/pengguna?tab=peserta&status=diblokir')->assertInertia(fn ($page) => $page
+            ->where('participants', fn ($rows) => collect($rows)->pluck('name')->all() === ['Budi'])
+            ->where('filters.status', 'diblokir'));
+        $this->get('/admin/pengguna?tab=peserta&mahasiswa=ya&sort=name&dir=asc')->assertInertia(fn ($page) => $page
+            ->where('participants.0.name', 'Ani')->where('participants', fn ($rows) => collect($rows)->doesntContain('name', 'Budi')));
+        $csv = $this->get('/admin/pengguna/ekspor?status=diblokir')->streamedContent();
+        $this->assertStringContainsString('Budi', $csv);
+        $this->assertStringNotContainsString('Ani', $csv);
+
+        // Warung: export mengikuti filter status dan akun.
+        $paused = Outlet::where('code', 'W07')->firstOrFail();
+        $paused->update(['status' => 'paused']);
+        $csv = $this->get('/admin/master-data/warung/ekspor?status=dijeda')->streamedContent();
+        $this->assertCount(2, preg_split('/\R/', trim($csv)), 'judul + satu warung dijeda');
+        $this->assertStringContainsString('W07', $csv);
+
+        // Mitra: export per tab (akun warung vs mitra).
+        Partner::create(['name' => 'Akun W07', 'type' => 'outlet', 'outlet_id' => $paused->id, 'status' => 'active']);
+        $csv = $this->get('/admin/master-data/mitra/ekspor?jenis=warung')->streamedContent();
+        $this->assertStringContainsString('Akun W07', $csv);
+        $this->assertStringNotContainsString(',umum,', $csv);
+
+        // Export Warung mengikuti urutan kolom yang dipilih di tabel.
+        $codes = fn ($csv) => collect(preg_split('/\R/', trim($csv)))->skip(1)->map(fn ($line) => str_getcsv($line)[1])->values()->all();
+        $asc = $codes($this->get('/admin/master-data/warung/ekspor?sort=code&dir=asc')->streamedContent());
+        $desc = $codes($this->get('/admin/master-data/warung/ekspor?sort=code&dir=desc')->streamedContent());
+        $this->assertSame(array_reverse($asc), $desc);
+
+        // Kirim voucher: export ikut tab; opsi semua jenis tetap tersedia terpisah.
+        $first->voucher->update(['status' => 'sent', 'sent_at' => null]);
+        $this->assertStringContainsString($first->voucher->code, $this->get('/admin/kirim-voucher/ekspor?tab=perlu')->streamedContent());
+        $this->assertStringNotContainsString($first->voucher->code, $this->get('/admin/kirim-voucher/ekspor?tab=sudah')->streamedContent());
+        $this->assertStringContainsString($first->voucher->code, $this->get('/admin/kirim-voucher/ekspor?semua_jenis=1')->streamedContent());
+
+        // Log: export ikut kata pencarian.
+        $log = $this->get('/admin/log/ekspor?q=Mengekspor')->streamedContent();
+        $this->assertStringContainsString('Mengekspor data', $log);
+        $this->assertStringNotContainsString('Menutup peringkat', $log);
+
+        // Tautan antar data: ID peserta dan klaim tersedia di halaman lain.
+        $this->get('/admin/antrean-foto')->assertOk();
+        $this->get('/admin/kirim-voucher')->assertInertia(fn ($page) => $page
+            ->where('rows', fn ($rows) => collect($rows)->contains(fn ($r) => $r['claim_id'] === $first->id && $r['participant_id'] === $a->id)));
+        $this->get('/admin/papan/'.$first->outlet->code)->assertInertia(fn ($page) => $page
+            ->where('selected.slots', fn ($slots) => collect($slots)->contains(fn ($x) => $x['claim_id'] === $first->id && $x['participant_id'] === $a->id)));
+    }
+
+    public function test_partner_payment_page_shows_every_week(): void
+    {
+        $this->actingAs($this->admin);
+        $partner = Partner::create(['name' => 'Kopi Mingguan', 'type' => 'umum', 'status' => 'active']);
+        foreach ([0, 2] as $weeksAgo) {
+            $claim = $this->rewardedClaim('voucher', $this->participant('08120000003'.$weeksAgo));
+            $claim->voucher->update(['partner_id' => $partner->id, 'status' => 'redeemed', 'redeemed_at' => now()->subWeeks($weeksAgo), 'value' => 30000]);
+        }
+
+        $this->get("/admin/pembayaran?mitra={$partner->id}")->assertInertia(fn ($page) => $page
+            ->where('detail.history', fn ($weeks) => count($weeks) === 2
+                && $weeks[0]['week'] === now()->startOfWeek()->toDateString()
+                && $weeks[1]['week'] === now()->subWeeks(2)->startOfWeek()->toDateString()
+                && $weeks[0]['count'] === 1 && $weeks[0]['value'] === 30000 && $weeks[0]['status'] === 'menunggu_bayar'));
+    }
+
+    public function test_shared_device_rules_and_admin_views(): void
+    {
+        $this->actingAs($this->admin);
+        $a = $this->participant('081200000051');
+        $b = $this->participant('081200000052');
+        $c = $this->participant('081200000053');
+        $d = $this->participant('081200000054');
+        $event = fn (Participant $p, string $device, ?string $fp, string $ip) => DeviceEvent::create([
+            'participant_id' => $p->id, 'device_id' => $device, 'browser_fp' => $fp, 'event_type' => 'login', 'ip' => $ip, 'occurred_at' => now(),
+        ]);
+        // A dan B: ID perangkat berbeda (mis. mode penyamaran), sidik jari browser dan jaringan sama -> yakin.
+        $event($a, 'dev-a', 'fp1111aaaa', '10.0.0.1');
+        $event($b, 'dev-b', 'fp1111aaaa', '10.0.0.1');
+        // C: sidik jari sama tapi jaringan lain -> hanya mirip (bisa HP model sama), tidak dianggap perangkat ganda.
+        $event($c, 'dev-c', 'fp1111aaaa', '10.9.9.9');
+        // D: perangkat sendiri.
+        $event($d, 'dev-d', 'fp2222bbbb', '10.0.0.1');
+        // ID perangkat "unknown-device" tidak pernah dianggap sama.
+        $event($c, 'unknown-device', null, '10.5.5.5');
+        $event($d, 'unknown-device', null, '10.5.5.5');
+
+        $devices = app(DeviceService::class);
+        $this->assertTrue($devices->sharesDevice($a));
+        $this->assertTrue($devices->sharesDevice($b));
+        $this->assertFalse($devices->sharesDevice($c));
+        $this->assertFalse($devices->sharesDevice($d));
+        $this->assertEqualsCanonicalizing([$a->id, $b->id], DeviceService::sharedParticipantIds()->pluck('participant_id')->unique()->values()->all());
+
+        // Daftar peserta: lencana dan filter "perangkat ganda" memakai aturan yang sama.
+        $this->get('/admin/pengguna?tab=peserta&perangkat=ganda')->assertInertia(fn ($page) => $page
+            ->where('participants', fn ($rows) => collect($rows)->pluck('id')->sort()->values()->all() === collect([$a->id, $b->id])->sort()->values()->all()
+                && collect($rows)->every(fn ($r) => $r['shared_device'] === true)));
+
+        // Detail A: B yakin (dengan alasan), C mirip.
+        $this->get("/admin/pengguna/peserta/{$a->id}")->assertInertia(fn ($page) => $page
+            ->where('peserta.shared_device', true)
+            ->where('devices.linked', fn ($rows) => collect($rows)->firstWhere('id', $b->id)['level'] === 'yakin'
+                && collect($rows)->firstWhere('id', $b->id)['reasons'] === ['Sidik jari browser dan jaringan sama']
+                && collect($rows)->firstWhere('id', $c->id)['level'] === 'mirip'));
+        $this->get("/admin/pengguna/peserta/{$d->id}")->assertInertia(fn ($page) => $page->where('devices.linked', [])->where('peserta.shared_device', false));
+
+        // Export ikut filter dan berisi kolom Perangkat ganda.
+        $csv = $this->get('/admin/pengguna/ekspor?perangkat=ganda')->streamedContent();
+        $this->assertStringContainsString('Perangkat ganda', $csv);
+        $this->assertStringContainsString('081200000051', $csv);
+        $this->assertStringNotContainsString('081200000053', $csv);
+    }
+
+    public function test_admin_turns_off_pack_qr_requirement_per_warung(): void
+    {
+        $this->actingAs($this->admin);
+        $w07 = Outlet::where('code', 'W07')->firstOrFail();
+        $this->post('/admin/qr-bungkus', ['outlet_id' => $w07->id, 'count' => 2]);
+        $before = PackCode::orderBy('id')->pluck('status', 'code')->all();
+
+        // Saklar hanya disimpan di pengaturan: data QR tidak berubah.
+        $this->post("/admin/qr-bungkus/warung/{$w07->id}/wajib")->assertSessionHas('status');
+        $this->assertFalse(\App\Services\PackCodeService::requiredAt($w07));
+        $this->assertSame($before, PackCode::orderBy('id')->pluck('status', 'code')->all());
+        $this->get('/admin/qr-bungkus')->assertInertia(fn ($page) => $page
+            ->where('outlets', fn ($rows) => collect($rows)->firstWhere('id', $w07->id)['qr_required'] === false
+                && collect($rows)->where('id', '!=', $w07->id)->every(fn ($row) => $row['qr_required'])));
+        $this->assertTrue(ActivityLog::where('action', 'pack.required_toggled')->exists());
+
+        $this->post("/admin/qr-bungkus/warung/{$w07->id}/wajib");
+        $this->assertTrue(\App\Services\PackCodeService::requiredAt($w07));
+    }
+
+    public function test_super_admin_sets_open_and_edit_access_per_admin_account(): void
+    {
+        $this->actingAs($this->admin);
+        $access = ['open' => ['semua-klaim', 'pemenuhan', 'md-area', 'log'], 'edit' => ['pemenuhan'], 'export' => false, 'wa' => false];
+        $this->post('/admin/pengguna/admin', [
+            'name' => 'Tim klien', 'email' => 'klien@pickme.test', 'password' => 'rahasia123', 'role' => 'operator', 'access' => $access,
+        ])->assertSessionHasNoErrors();
+        $client = User::where('email', 'klien@pickme.test')->firstOrFail();
+        $this->assertSame('operator', $client->role);
+        $this->post('/admin/pengguna/admin', ['name' => 'X', 'email' => 'x@pickme.test', 'password' => 'rahasia123', 'access' => ['open' => ['bukan-menu']]])
+            ->assertSessionHasErrors('access.open.0');
+        $this->get('/admin/pengguna?tab=admin')->assertInertia(fn ($page) => $page
+            ->where('admins', fn ($admins) => collect($admins)->firstWhere('email', 'klien@pickme.test')['access']['edit'] === ['pemenuhan'])
+            ->has('menus.0.edit'));
+
+        $this->actingAs($client);
+        // Tidak dibuka: halaman dan aksinya ditolak.
+        $this->get('/admin/pengaturan')->assertForbidden();
+        $this->post('/admin/darurat/jeda', ['reason' => 'x'])->assertForbidden();
+        $this->get('/admin/generator')->assertForbidden();
+        // Dibuka tanpa Ubah: bisa dilihat, aksinya ditolak.
+        $this->get('/admin/master-data/area')->assertOk();
+        $this->post('/admin/master-data/area', ['name' => 'Baru'])->assertForbidden();
+        $this->get('/admin/log')->assertOk();
+        // Dibuka dengan Ubah: aksi lolos ke controller (bukan 403 izin).
+        $this->post('/admin/pemenuhan/barang/999999/selesai')->assertNotFound();
+        // Export dan nomor WA lengkap mengikuti centang.
+        $this->assertFalse($client->canExport());
+        $this->assertFalse($client->canViewFullWhatsapp());
+        $this->get('/admin/semua-klaim/ekspor')->assertForbidden();
+        $this->get('/admin')->assertOk()->assertInertia(fn ($page) => $page->where('admin.access.open', $access['open'])->where('admin.access.export', false));
+
+        // Akun lama tanpa catatan izin tetap penuh; viewer lama tetap hanya melihat.
+        $old = User::factory()->create(['is_admin' => true, 'role' => 'operator']);
+        $this->assertTrue($old->canExport());
+        $this->actingAs($old)->get('/admin/pengaturan')->assertOk();
+        $viewer = User::factory()->create(['is_admin' => true, 'role' => 'viewer']);
+        $this->actingAs($viewer)->post('/admin/master-data/area', ['name' => 'Baru'])->assertForbidden();
+        $this->assertFalse($viewer->canExport());
+
+        // Super admin selalu penuh.
+        $this->actingAs($this->admin)->get('/admin/pengaturan')->assertOk();
+        $this->assertTrue($this->admin->canExport());
+    }
+
+    public function test_admin_manages_pack_qr_per_warung(): void
+    {
+        $this->actingAs($this->admin);
+        $w07 = Outlet::where('code', 'W07')->firstOrFail();
+        $this->post('/admin/qr-bungkus', ['outlet_id' => $w07->id, 'count' => 5])->assertRedirect()->assertSessionHas('status');
+        $this->assertSame(5, PackCode::where('outlet_id', $w07->id)->count());
+        $this->assertTrue(ActivityLog::where('action', 'pack.generated')->exists());
+        $this->post('/admin/qr-bungkus', ['outlet_id' => $w07->id, 'count' => 0])->assertSessionHasErrors('count');
+
+        $used = PackCode::first();
+        $used->update(['status' => 'used', 'used_at' => now()]);
+        PackScan::create(['code' => $used->code, 'result' => 'used', 'outlet_id' => $w07->id]);
+
+        $this->get('/admin/qr-bungkus?status=unused')->assertInertia(fn ($page) => $page
+            ->component('admin/qr-bungkus')
+            ->where('summary.total', 5)->where('summary.used', 1)->where('summary.failed', 1)
+            ->where('pagination.total', 4)
+            ->where('outlets', fn ($rows) => collect($rows)->firstWhere('code', 'W07')['used'] === 1));
+        $csv = $this->get("/admin/qr-bungkus/ekspor?warung={$w07->id}&status=used")->streamedContent();
+        $this->assertStringContainsString($used->code, $csv);
+        $this->assertCount(2, preg_split('/\R/', trim($csv)));
+        // Unduh QR sisa: daftar kode yang belum dipindai (gambar dan ZIP dibuat di browser), tercatat sebagai export.
+        $one = $this->getJson("/admin/qr-bungkus/unduh?warung={$w07->id}")->assertOk()->json('outlets');
+        $this->assertSame(['W07'], array_column($one, 'code'));
+        $this->assertCount(4, $one[0]['codes']);
+        $this->assertNotContains($used->code, array_column($one[0]['codes'], 'code'));
+        // Nomor urut tetap per warung: QR no. 1 sudah dipakai, jadi unduhan mulai dari no. 2.
+        $this->assertSame([2, 3, 4, 5], array_column($one[0]['codes'], 'no'));
+        $all = $this->getJson('/admin/qr-bungkus/unduh')->assertOk()->json('outlets');
+        $this->assertSame(4, array_sum(array_map(fn ($o) => count($o['codes']), $all)));
+        $this->assertTrue(ActivityLog::where('action', 'data.exported')->where('metadata', 'like', '%qr-bungkus-W07%')->exists());
+        $this->get('/admin')->assertInertia(fn ($page) => $page->where('stats.packUsed', 1)->where('stats.packTotal', 5)->where('stats.packFailed', 1));
+
+        // Viewer hanya melihat; tidak bisa membuat atau mengekspor.
+        $this->actingAs(User::factory()->create(['is_admin' => true, 'role' => 'viewer']));
+        $this->get('/admin/qr-bungkus')->assertOk();
+        $this->post('/admin/qr-bungkus', ['outlet_id' => $w07->id, 'count' => 5])->assertForbidden();
+        $this->get('/admin/qr-bungkus/ekspor')->assertForbidden();
+        $this->getJson("/admin/qr-bungkus/unduh?warung={$w07->id}")->assertForbidden();
+    }
+
+    public function test_admin_fixes_wrong_pack_qr_input(): void
+    {
+        $this->actingAs($this->admin);
+        $w07 = Outlet::where('code', 'W07')->firstOrFail();
+        $w02 = Outlet::firstOrCreate(['code' => 'W02'], ['name' => 'Warung Dua', 'area_id' => Area::first()->id, 'status' => 'active']);
+        $packs = app(PackCodeService::class);
+        $batch = $packs->generate($w07, 4, 'salah-W07');
+        [$a, $b, $c, $d] = PackCode::where('batch', $batch)->orderBy('id')->get()->all();
+        $c->update(['status' => 'reserved', 'participant_id' => $this->participant()->id]);
+        $d->update(['status' => 'used']);
+        PackScan::create(['code' => $c->code, 'result' => 'ok', 'outlet_id' => $w07->id]);
+
+        // Detail: gambar/kode, status, riwayat pemindaian, dan boleh diubah hanya bila belum dipindai.
+        $this->get("/admin/qr-bungkus/{$c->id}")->assertInertia(fn ($page) => $page
+            ->component('admin/qr-bungkus-detail')->where('pack.code', $c->code)->where('pack.editable', false)->where('scans.0.ok', true));
+        $this->get("/admin/qr-bungkus/{$a->id}")->assertInertia(fn ($page) => $page->where('pack.editable', true));
+
+        // Satu kode: pindah warung dan hapus; QR yang sudah dipindai/dipakai ditolak.
+        $this->put("/admin/qr-bungkus/{$a->id}", ['outlet_id' => $w02->id])->assertSessionHas('status');
+        $this->assertSame($w02->id, $a->fresh()->outlet_id);
+        $this->put("/admin/qr-bungkus/{$c->id}", ['outlet_id' => $w02->id])->assertSessionHasErrors('pack');
+        $this->assertSame($w07->id, $c->fresh()->outlet_id);
+        $this->delete("/admin/qr-bungkus/{$d->id}")->assertSessionHasErrors('pack');
+        $this->assertModelExists($d);
+        $this->delete("/admin/qr-bungkus/{$a->id}")->assertRedirect('/admin/qr-bungkus');
+        $this->assertModelMissing($a);
+
+        // Per warung: atur jumlah yang benar, pindah semua sisa, hapus sisa. QR yang sudah dipindai/dipakai tidak ikut.
+        $w05 = Outlet::firstOrCreate(['code' => 'W05'], ['name' => 'Warung Lima', 'area_id' => Area::first()->id, 'status' => 'active']);
+        $packs->generate($w05, 10, 'w05');
+        PackCode::where('outlet_id', $w05->id)->orderBy('id')->first()->update(['status' => 'used']);
+        $this->put("/admin/qr-bungkus/warung/{$w05->id}", ['total' => 6])->assertSessionHas('status');
+        $this->assertSame(6, PackCode::where('outlet_id', $w05->id)->count());
+        $this->assertSame(1, PackCode::where('outlet_id', $w05->id)->where('status', 'used')->count());
+        $this->put("/admin/qr-bungkus/warung/{$w05->id}", ['total' => 0])->assertSessionHasErrors('total');
+        $this->put("/admin/qr-bungkus/warung/{$w05->id}", ['total' => 8])->assertSessionHas('status');
+        $this->assertSame(8, PackCode::where('outlet_id', $w05->id)->count());
+        $this->put("/admin/qr-bungkus/warung/{$w05->id}/pindah", ['outlet_id' => $w02->id])->assertSessionHas('status');
+        $this->assertSame(1, PackCode::where('outlet_id', $w05->id)->count());
+        $this->delete("/admin/qr-bungkus/warung/{$w02->id}")->assertSessionHas('status');
+        $this->assertSame(0, PackCode::where('outlet_id', $w02->id)->where('status', 'unused')->count());
+        // Tidak ada kode ganda setelah semua perubahan.
+        $this->assertSame(PackCode::count(), PackCode::distinct()->count('code'));
+        $this->assertTrue(ActivityLog::where('action', 'pack.total_changed')->exists());
+
+        // Viewer hanya melihat.
+        $packs->generate($w07, 1, 'viewer-uji');
+        $e = PackCode::where('batch', 'viewer-uji')->firstOrFail();
+        $this->actingAs(User::factory()->create(['is_admin' => true, 'role' => 'viewer']));
+        $this->get("/admin/qr-bungkus/{$e->id}")->assertOk();
+        $this->delete("/admin/qr-bungkus/{$e->id}")->assertForbidden();
+        $this->put("/admin/qr-bungkus/warung/{$w07->id}", ['total' => 1])->assertForbidden();
+    }
+
     public function test_admin_can_delete_a_log_and_the_deletion_is_logged(): void
     {
         $this->actingAs($this->admin);
@@ -419,6 +807,17 @@ class AdminPanelTest extends TestCase
         $this->get('/admin/pengguna?tab=peserta&q=zzzz')->assertInertia(fn ($page) => $page->where('participants', []));
         $this->get('/admin/pengguna?tab=peserta&q='.substr($p->whatsapp, -4))->assertInertia(fn ($page) => $page->where('participants.0.id', $p->id));
         $this->post('/admin/pengguna/peserta', ['name' => 'Baru'])->assertNotFound();
+
+        // Halaman detail peserta: data diri dan seluruh riwayat klaim (daftar tidak lagi memuat riwayat).
+        $claim = Claim::create(['participant_id' => $p->id, 'outlet_id' => Outlet::first()->id, 'claim_code' => 'KLMDTL1', 'status' => 'approved', 'submitted_at' => now()]);
+        $this->get('/admin/pengguna?tab=peserta')->assertInertia(fn ($page) => $page->missing('participants.0.history'));
+        $this->get("/admin/pengguna/peserta/{$p->id}")->assertInertia(fn ($page) => $page
+            ->component('admin/peserta-detail')
+            ->where('peserta.id', $p->id)
+            ->where('history.0.code', 'KLMDTL1')
+            ->where('history.0.proof_url', null)
+            ->where('canAnonymize', true));
+        $claim->delete();
 
         $this->post("/admin/pengguna/peserta/{$p->id}/pin")->assertRedirect()->assertSessionHas('partner_pin');
         $pin = session('partner_pin')['pin'];
@@ -548,9 +947,26 @@ kalimat dua
         $csv = $this->get("/admin/cetak-voucher/ekspor?titik={$outlet->code}")->assertOk()->streamedContent();
         $this->assertSame(26, substr_count($csv, chr(10))); // header + 25 slot
         $this->assertNotNull(Setting::get('voucher_export_at'));
+        // Export gambar voucher: kode per kotak untuk dicetak di kotak putih KODE UNIK (gambar dibuat di browser).
+        $boards = $this->getJson("/admin/cetak-voucher/gambar?titik={$outlet->code}")->assertOk()->json('outlets');
+        $this->assertCount(25, $boards[0]['slots']);
+        $this->assertSame($outlet->board->slots()->where('position', 'A1')->value('code'), collect($boards[0]['slots'])->firstWhere('position', 'A1')['code']);
+        $this->assertTrue(ActivityLog::where('action', 'voucher.codes_exported')->where('metadata', 'like', '%gambar%')->exists());
 
         $outlet->board->slots()->update(['installed_at' => null]);
         $this->get("/admin/papan/{$outlet->code}/pasang")->assertInertia(fn ($page) => $page->where('next', 'A1'));
+
+        // Sekaligus satu warung: 25 kotak terpasang, lalu dibatalkan lagi.
+        $this->post("/admin/papan/{$outlet->code}/pasang-semua", ['installed' => true])->assertSessionHas('status', fn ($s) => str_starts_with($s, '25 kotak'));
+        $this->assertSame(25, $outlet->board->slots()->whereNotNull('installed_at')->count());
+        $this->get("/admin/papan/{$outlet->code}/pasang")->assertInertia(fn ($page) => $page->where('next', null));
+        $this->post("/admin/papan/{$outlet->code}/pasang-semua", ['installed' => false]);
+        $this->assertSame(0, $outlet->board->slots()->whereNotNull('installed_at')->count());
+        // Sekaligus semua warung (yang tidak diarsipkan).
+        $this->post('/admin/papan-pasang-semua', ['installed' => true])->assertSessionHasNoErrors();
+        $this->assertSame(0, Slot::whereNull('installed_at')->whereHas('board.outlet', fn ($q) => $q->whereNull('archived_at'))->count());
+        $this->assertTrue(ActivityLog::where('action', 'slot.installed_all')->exists());
+        $outlet->board->slots()->update(['installed_at' => null]);
         $this->post("/admin/papan/{$outlet->code}/pasang", ['position' => 'A1', 'installed' => true])->assertRedirect();
         $this->get("/admin/papan/{$outlet->code}/pasang")->assertInertia(fn ($page) => $page->where('next', 'A2'));
         $this->post("/admin/papan/{$outlet->code}/pasang", ['position' => 'Z9', 'installed' => true])->assertSessionHasErrors('position');
@@ -625,6 +1041,192 @@ kalimat dua
         $this->assertSame($boards * 25, Slot::count());
         $this->get('/admin/generator')->assertInertia(fn ($page) => $page->where('locked', true)->where('result.duplicates', 0));
         $this->get('/admin/generator/cetak')->assertInertia(fn ($page) => $page->has('boards', $boards));
+    }
+
+    public function test_new_voucher_type_shows_not_on_board_until_distributed_by_generator(): void
+    {
+        Slot::query()->delete();
+        Setting::put('generator_run_at', null);
+        $this->actingAs($this->admin);
+        $this->post('/admin/generator/jalankan', ['confirm' => true])->assertSessionHasNoErrors();
+        // Sebagian papan sudah dipasang: kotaknya tidak boleh berganti isi.
+        $installed = Slot::whereIn('prize_type', ['voucher', 'token', 'bensin'])->orderBy('id')->limit(10)->get();
+        Slot::whereKey($installed->modelKeys())->update(['installed_at' => now()]);
+        $before = Slot::orderBy('id')->get(['id', 'code', 'voucher_type_id'])->keyBy('id');
+
+        $this->post('/admin/master-data/jenis-voucher', ['name' => 'Voucher Baru', 'value' => 5000, 'quantity' => 6, 'fulfillment' => 'mitra'])
+            ->assertSessionHas('status', fn ($s) => str_contains($s, 'belum masuk board'));
+        $type = VoucherType::where('name', 'Voucher Baru')->firstOrFail();
+        $this->get('/admin/master-data/jenis-voucher')->assertInertia(fn ($page) => $page
+            ->where('types', fn ($types) => collect($types)->firstWhere('id', $type->id)['on_board'] === 0));
+        $this->get('/admin/generator')->assertInertia(fn ($page) => $page->where('pendingTypes', fn ($t) => collect($t)->contains('id', $type->id)));
+
+        // Jumlah di master data sama dengan isi papan, lalu jenis baru dibagikan tanpa mengurangi jenis lain secara manual.
+        VoucherType::whereKeyNot($type->id)->get()->each(fn ($t) => $t->update(['quantity' => Slot::where('voucher_type_id', $t->id)->count()]));
+        $typesPerBoard = fn () => Slot::whereNotNull('voucher_type_id')->where('voucher_type_id', '!=', $type->id)->get()
+            ->groupBy('board_id')->map(fn ($g) => $g->pluck('voucher_type_id')->unique()->sort()->values()->all())->all();
+        $beforeTypes = $typesPerBoard();
+        $otherTotal = VoucherType::whereKeyNot($type->id)->sum('quantity');
+
+        $this->post('/admin/generator/bagikan')->assertSessionHas('status', fn ($s) => str_starts_with($s, '6 kotak')
+            && str_contains($s, 'Jumlah jenis lain dikurangi') && str_contains($s, 'cetak ulang'));
+
+        $this->assertSame(6, Slot::where('voucher_type_id', $type->id)->count());
+        // Papan tetap 25 kotak dan kode tidak berubah.
+        $after = Slot::orderBy('id')->get(['id', 'code', 'board_id', 'voucher_type_id'])->keyBy('id');
+        $this->assertSame($before->pluck('code')->all(), $after->pluck('code')->all());
+        $this->assertTrue(Slot::selectRaw('board_id, count(*) as n')->groupBy('board_id')->pluck('n')->every(fn ($n) => (int) $n === 25));
+        // Merata ke semua papan, dan tidak ada jenis lama yang hilang dari papan mana pun.
+        $perBoard = Slot::where('voucher_type_id', $type->id)->selectRaw('board_id, count(*) as n')->groupBy('board_id')->pluck('n');
+        $this->assertSame(Board::whereHas('slots')->count(), $perBoard->count());
+        $this->assertLessThanOrEqual(1, $perBoard->max() - $perBoard->min());
+        $this->assertSame($beforeTypes, $typesPerBoard());
+        // Jumlah jenis lain berkurang sebanyak kotak yang diambil; master data tetap sama dengan isi papan.
+        $this->assertSame($otherTotal - 6, (int) VoucherType::whereKeyNot($type->id)->sum('quantity'));
+        VoucherType::all()->each(fn ($t) => $this->assertSame($t->quantity, Slot::where('voucher_type_id', $t->id)->count(), $t->name));
+        foreach ($installed as $slot) {
+            $this->assertSame($slot->voucher_type_id, $after[$slot->id]->voucher_type_id);
+        }
+        $this->get('/admin/master-data/jenis-voucher')->assertInertia(fn ($page) => $page
+            ->where('types', fn ($types) => collect($types)->firstWhere('id', $type->id)['on_board'] === 6));
+        $this->assertTrue(ActivityLog::where('action', 'generator.distribute')->exists());
+
+        $this->actingAs(User::factory()->create(['role' => 'viewer']))->post('/admin/generator/bagikan')->assertForbidden();
+    }
+
+    public function test_new_voucher_type_mid_program_never_touches_claimed_slots(): void
+    {
+        Slot::query()->delete();
+        Setting::put('generator_run_at', null);
+        $this->actingAs($this->admin);
+        $this->post('/admin/generator/jalankan', ['confirm' => true])->assertSessionHasNoErrors();
+        VoucherType::all()->each(fn ($t) => $t->update(['quantity' => Slot::where('voucher_type_id', $t->id)->count()]));
+        // Satu papan: 20 dari 25 kotak sudah diklaim peserta, sisa 5.
+        $board = Board::whereHas('slots')->firstOrFail();
+        $claimed = $board->slots()->orderBy('id')->limit(20)->get();
+        Slot::whereKey($claimed->modelKeys())->update(['status' => 'used', 'used_at' => now()]);
+        $snapshot = fn () => Slot::whereKey($claimed->modelKeys())->orderBy('id')->get(['id', 'code', 'prize_type', 'voucher_type_id', 'status'])->toArray();
+        $beforeClaimed = $snapshot();
+
+        $type = VoucherType::create(['name' => 'Jenis Tengah Jalan', 'value' => 5000, 'quantity' => 40, 'fulfillment' => 'mitra']);
+        $this->post('/admin/generator/bagikan');
+
+        // Kotak yang sudah diklaim tidak berubah, papan tidak diisi ulang (tetap 25, 20 tetap terpakai).
+        $this->assertSame($beforeClaimed, $snapshot());
+        $this->assertSame(25, $board->slots()->count());
+        $this->assertSame(20, $board->slots()->where('status', 'used')->count());
+        // Jenis baru di papan ini hanya bisa masuk ke 5 kotak sisa.
+        $this->assertLessThanOrEqual(5, $board->slots()->where('voucher_type_id', $type->id)->count());
+        $this->assertSame(0, Slot::whereKey($claimed->modelKeys())->where('voucher_type_id', $type->id)->count());
+
+        // Papan yang 25 kotaknya sudah habis diklaim tidak ditambah kotak dan tidak berubah sama sekali.
+        $full = Board::whereHas('slots')->whereKeyNot($board->id)->firstOrFail();
+        $full->slots()->update(['status' => 'used', 'used_at' => now()]);
+        $fullBefore = $full->slots()->orderBy('id')->get(['id', 'code', 'voucher_type_id'])->toArray();
+        VoucherType::create(['name' => 'Jenis Kedua', 'value' => 5000, 'quantity' => 40, 'fulfillment' => 'mitra']);
+        $this->post('/admin/generator/bagikan');
+        $this->assertSame(25, $full->slots()->count());
+        $this->assertSame($fullBefore, $full->slots()->orderBy('id')->get(['id', 'code', 'voucher_type_id'])->toArray());
+        $this->assertSame(25, $board->slots()->count());
+    }
+
+    public function test_admin_sets_whatsapp_contacts_in_settings(): void
+    {
+        $this->actingAs($this->admin);
+        $this->post('/admin/pengaturan/kontak', ['admin_whatsapp' => '0812345', 'whatsapp_group_url' => 'https://contoh.com'])
+            ->assertSessionHasErrors(['admin_whatsapp', 'whatsapp_group_url']);
+        $this->post('/admin/pengaturan/kontak', ['admin_whatsapp' => '6281299998888', 'whatsapp_group_url' => 'https://chat.whatsapp.com/AbcDef123'])
+            ->assertSessionHasNoErrors();
+        $this->assertTrue(ActivityLog::where('action', 'settings.contacts')->exists());
+
+        // Nilai CMS menimpa .env saat aplikasi berjalan.
+        ProgramParameters::apply();
+        $this->assertSame('6281299998888', config('participant.admin_whatsapp'));
+        $this->assertSame('https://chat.whatsapp.com/AbcDef123', config('participant.whatsapp_group_url'));
+        $this->get('/admin/pengaturan')->assertInertia(fn ($page) => $page->where('contacts.admin_whatsapp', '6281299998888'));
+    }
+
+    public function test_production_shows_branded_error_pages(): void
+    {
+        config(['app.debug' => false]);
+        $this->get('/alamat-yang-tidak-ada/sama-sekali')->assertNotFound()
+            ->assertInertia(fn ($page) => $page->component('error')->where('status', 404));
+        // Viewer membuka aksi khusus pengelola: 403 dengan halaman yang sama.
+        $viewer = User::factory()->create(['is_admin' => true, 'role' => 'viewer']);
+        $this->actingAs($viewer)->delete('/admin/master-data/area/1')->assertForbidden();
+        // JSON tetap JSON (mis. cek QR bungkus, unduh QR).
+        $this->getJson('/alamat-yang-tidak-ada')->assertNotFound()->assertJsonStructure(['message']);
+    }
+
+    public function test_admin_moves_all_boxes_of_one_voucher_type_to_another(): void
+    {
+        Slot::query()->delete();
+        Setting::put('generator_run_at', null);
+        $this->actingAs($this->admin);
+        $this->post('/admin/generator/jalankan', ['confirm' => true])->assertSessionHasNoErrors();
+        VoucherType::all()->each(fn ($t) => $t->update(['quantity' => Slot::where('voucher_type_id', $t->id)->count()]));
+        // "Warnet" = jenis mitra dengan kotak terbanyak; satu kotaknya sudah terpasang dan satu sudah dipakai.
+        $from = VoucherType::where('fulfillment', 'mitra')->get()->sortByDesc(fn ($t) => Slot::where('voucher_type_id', $t->id)->count())->first();
+        $to = VoucherType::where('fulfillment', 'mitra')->whereKeyNot($from->id)->firstOrFail();
+        [$installed, $used] = Slot::where('voucher_type_id', $from->id)->orderBy('id')->take(2)->get()->all();
+        $installed->update(['installed_at' => now()]);
+        $used->update(['status' => 'used', 'used_at' => now()]);
+        $fromCount = Slot::where('voucher_type_id', $from->id)->count();
+        $toCount = Slot::where('voucher_type_id', $to->id)->count();
+        $codes = Slot::orderBy('id')->pluck('code', 'id')->all();
+        $outlets = Outlet::count();
+        $partners = \App\Models\Partner::count();
+        $qr = Outlet::orderBy('id')->pluck('code')->all();
+
+        $this->post('/admin/generator/pindahkan', ['from' => $from->id, 'to' => $from->id])->assertSessionHasErrors('to');
+        $this->get('/admin/generator')->assertInertia(fn ($page) => $page
+            ->where('moveTypes', fn ($t) => collect($t)->firstWhere('id', $from->id)['movable'] === $fromCount - 2));
+        $this->post('/admin/generator/pindahkan', ['from' => $from->id, 'to' => $to->id])
+            ->assertSessionHas('status', fn ($s) => str_starts_with($s, ($fromCount - 2).' kotak') && str_contains($s, 'Board yang berubah'));
+
+        // Kotak terpasang dan terpakai tetap jenis lama; sisanya pindah. Kode kotak, warung, mitra, dan QR tidak berubah.
+        $this->assertSame(2, Slot::where('voucher_type_id', $from->id)->count());
+        $this->assertSame($from->id, $installed->fresh()->voucher_type_id);
+        $this->assertSame($from->id, $used->fresh()->voucher_type_id);
+        $this->assertSame($toCount + $fromCount - 2, Slot::where('voucher_type_id', $to->id)->count());
+        $this->assertSame($codes, Slot::orderBy('id')->pluck('code', 'id')->all());
+        $this->assertSame([$outlets, $partners, $qr], [Outlet::count(), \App\Models\Partner::count(), Outlet::orderBy('id')->pluck('code')->all()]);
+        // Jumlah di master data ikut.
+        $this->assertSame($from->quantity - ($fromCount - 2), $from->fresh()->quantity);
+        $this->assertSame($to->quantity + ($fromCount - 2), $to->fresh()->quantity);
+        $this->assertTrue(ActivityLog::where('action', 'generator.move')->exists());
+        // Tidak ada lagi yang bisa dipindah.
+        $this->post('/admin/generator/pindahkan', ['from' => $from->id, 'to' => $to->id])->assertSessionHasErrors('move');
+
+        $this->actingAs(User::factory()->create(['is_admin' => true, 'role' => 'viewer']))
+            ->post('/admin/generator/pindahkan', ['from' => $from->id, 'to' => $to->id])->assertForbidden();
+    }
+
+    public function test_admin_moves_voucher_boxes_to_merchandise(): void
+    {
+        Slot::query()->delete();
+        Setting::put('generator_run_at', null);
+        $this->actingAs($this->admin);
+        $this->post('/admin/generator/jalankan', ['confirm' => true])->assertSessionHasNoErrors();
+        VoucherType::all()->each(fn ($t) => $t->update(['quantity' => Slot::where('voucher_type_id', $t->id)->count()]));
+        $from = VoucherType::where('fulfillment', 'mitra')->get()->sortByDesc(fn ($t) => Slot::where('voucher_type_id', $t->id)->count())->first();
+        $fromCount = Slot::where('voucher_type_id', $from->id)->count();
+        $merch = Slot::where('prize_type', 'merch')->count();
+        $total = Slot::count();
+        $codes = Slot::orderBy('id')->pluck('code', 'id')->all();
+
+        $this->post('/admin/generator/pindahkan', ['from' => $from->id, 'to' => 'merch', 'count' => 2])
+            ->assertSessionHas('status', fn ($s) => str_starts_with($s, '2 kotak') && str_contains($s, 'Merchandise '.($merch + 2)));
+
+        // 2 kotak jadi merchandise tanpa kode voucher; kode papan dan total kotak tetap; jumlah jenis asal dan stok merch ikut.
+        $this->assertSame($merch + 2, Slot::where('prize_type', 'merch')->count());
+        $this->assertSame(0, Slot::where('prize_type', 'merch')->whereNotNull('voucher_code')->count());
+        $this->assertSame($fromCount - 2, Slot::where('voucher_type_id', $from->id)->count());
+        $this->assertSame($from->quantity - 2, $from->fresh()->quantity);
+        $this->assertSame($merch + 2, (int) Setting::get('stock_merch'));
+        $this->assertSame($total, Slot::count());
+        $this->assertSame($codes, Slot::orderBy('id')->pluck('code', 'id')->all());
+        $this->get('/admin/generator')->assertInertia(fn ($page) => $page->where('stock.merch', $merch + 2));
     }
 
     public function test_admin_scanning_outlet_qr_marks_it_tested(): void
@@ -721,43 +1323,44 @@ kalimat dua
         $this->get('/admin?dari=bukan-tanggal&sampai=2026-01-01')->assertInertia(fn ($page) => $page->where('period', '7')->where('range', null));
     }
 
-    public function test_admin_map_shows_points_and_aggregated_bands(): void
+    public function test_admin_map_shows_area_circles_with_participant_counts(): void
     {
         $this->actingAs($this->admin);
         $area = Area::first();
-        $area->update(['lat' => -6.9755, 'lng' => 107.6262]);
         $a = $this->participant('081277770001');
-        $a->update(['travel_band' => 'lt5', 'area_id' => $area->id, 'kos_lat' => -6.9733, 'kos_lng' => 107.6301]);
+        $a->update(['area_id' => $area->id]);
         $b = $this->participant('081277770002');
-        $b->update(['travel_band' => 'gt20', 'area_id' => $area->id]);
-        $blankArea = Area::create(['name' => 'Tanpa Titik']);
-        $c = $this->participant('081277770003');
-        $c->update(['travel_band' => 'lt5', 'area_id' => $blankArea->id, 'kos_lat' => null, 'kos_lng' => null]);
+        $b->update(['area_id' => $area->id]);
         $outlet = Outlet::firstOrFail();
         $outletArea = Area::findOrFail($outlet->area_id);
         Claim::create(['participant_id' => $a->id, 'outlet_id' => $outlet->id, 'claim_code' => 'KLMP001', 'status' => 'approved']);
         Claim::create(['participant_id' => $a->id, 'outlet_id' => $outlet->id, 'claim_code' => 'KLMP002', 'status' => 'approved']);
 
-        $this->get('/admin/peta')->assertInertia(fn ($page) => $page->component('admin/peta')
-            ->has('bands', 4)
-            ->where("bandsByArea.{$area->id}.lt5", fn ($n) => $n >= 1)
-            ->where("bandsByArea.{$area->id}.gt20", fn ($n) => $n >= 1)
-            // Kartu Area mengikuti warung terpilih: area utama warung ikut terkirim.
-            ->where('outlets', fn ($rows) => in_array($outletArea->id, collect($rows)->firstWhere('id', $outlet->id)['area_ids'], true))
-            // Titik peserta dikirim tanpa identitas: GPS bila ada, titik area sebagai cadangan.
-            ->where('participantPoints', fn ($points) => collect($points)->contains(fn ($p) => abs($p['lat'] + 6.9733) < 0.0001)
-                && collect($points)->contains(fn ($p) => $p['source'] === 'area' && abs($p['lat'] + 6.9755) < 0.001)
-                && collect($points)->contains(fn ($p) => $p['source'] === 'band'))
-            // Peserta unik per warung: dua klaim dari peserta yang sama dihitung satu.
-            ->where("bandsByOutlet.{$outlet->id}.lt5", 1));
+        // Titik tengah dan radius area diisi admin di Master data > Area; lat dan lng harus berpasangan.
+        $this->post("/admin/master-data/area/{$area->id}/titik", ['lat' => '-6.9755', 'lng' => ''])->assertSessionHasErrors('lng');
+        $this->post("/admin/master-data/area/{$area->id}/titik", ['lat' => '-6.9755', 'lng' => '107.6262', 'radius' => '5'])->assertSessionHasErrors('radius');
+        // Dialog Ubah area menyimpan nama sekaligus titik dan radius.
+        $this->put("/admin/master-data/area/{$area->id}", ['name' => $area->name, 'lat' => '-6.9755', 'lng' => '107.6262', 'radius' => '450'])->assertSessionHasNoErrors();
+        $this->get('/admin/master-data/area')->assertInertia(fn ($page) => $page
+            ->where('areas', fn ($rows) => collect($rows)->firstWhere('id', $area->id)['radius'] === '450'));
 
-        // Titik area kos (pin area di peta): diatur dari Master data > Area.
-        $this->post("/admin/master-data/area/{$area->id}/titik", ['location' => 'bukan titik'])->assertSessionHasErrors('location');
-        $this->post("/admin/master-data/area/{$area->id}/titik", ['location' => '-6.9755, 107.6262'])->assertSessionHasNoErrors();
-        $this->get('/admin/peta')->assertInertia(fn ($page) => $page->where('areas', fn ($areas) => collect($areas)->firstWhere('id', $area->id)['lat'] === -6.9755));
+        $this->get('/admin/peta')->assertInertia(fn ($page) => $page->component('admin/peta')
+            ->missing('participantPoints')
+            ->where('areas', function ($rows) use ($area) {
+                $row = collect($rows)->firstWhere('id', $area->id);
+
+                return $row['lat'] === -6.9755 && $row['radius'] === 450 && $row['participants'] >= 2;
+            })
+            ->where('outlets', fn ($rows) => in_array($outletArea->id, collect($rows)->firstWhere('id', $outlet->id)['area_ids'], true))
+            // Peserta unik per warung: dua klaim dari peserta yang sama dihitung satu.
+            ->where("participantsByOutlet.{$outlet->id}", 1));
+
+        // Area baru langsung dengan titik dan radius.
+        $this->post('/admin/master-data/area', ['name' => 'Area Lingkar', 'lat' => '-6.97', 'lng' => '107.63', 'radius' => '300'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('areas', ['name' => 'Area Lingkar', 'radius_m' => 300]);
 
         $csv = $this->get('/admin/peta/ekspor')->assertOk()->streamedContent();
-        $this->assertStringContainsString('Di bawah 5 menit', $csv);
+        $this->assertStringContainsString("{$area->name},2", $csv);
         $this->assertStringContainsString("{$outlet->code} · {$outlet->name}", $csv);
         $this->assertStringNotContainsString('081277770001', $csv);
     }

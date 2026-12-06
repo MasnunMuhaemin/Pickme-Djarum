@@ -1,5 +1,6 @@
-import { Btn, Modal } from '@/features/admin/ui';
+import { Btn, FieldError, Modal, SelectInput, TextInput, useConfirm } from '@/features/admin/ui';
 import AdminLayout from '@/layouts/admin-layout';
+import { adminUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Link, router, useForm } from '@inertiajs/react';
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, Download, FileText, KeyRound, LayoutGrid, Lock, Play, RotateCcw } from 'lucide-react';
@@ -66,6 +67,9 @@ export default function Generator({
     result,
     emptyBoards,
     sampleCodes,
+    pendingTypes = [],
+    freeSlots = 0,
+    moveTypes = [],
 }: {
     locked: boolean;
     runAt: string | null;
@@ -76,8 +80,23 @@ export default function Generator({
     result: { slots: number; unique: number; duplicates: number };
     emptyBoards: string[];
     sampleCodes: string[];
+    /** Jenis voucher yang kotaknya di papan belum sesuai jumlah (mis. jenis baru setelah generator jalan). */
+    pendingTypes?: { id: number; name: string; quantity: number; on_board: number }[];
+    /** Kotak voucher/token/bensin yang belum dipakai dan bisa dibagikan ulang. */
+    freeSlots?: number;
+    /** Jenis voucher dengan jumlah kotak di papan dan yang masih bisa dipindah (belum dipakai/dipilih/terpasang). */
+    moveTypes?: { id: number; name: string; quantity: number; on_board: number; movable: number }[];
 }) {
     const [confirmOpen, setConfirmOpen] = useState(false);
+    const [confirm, confirmDialog] = useConfirm();
+    // Pindahkan kotak satu jenis ke jenis lain (mis. Warnet ke Rental PS); kosong = semua yang bisa dipindah.
+    const move = useForm({ from: '', to: '', count: '' });
+    const moveFrom = moveTypes.find((t) => String(t.id) === move.data.from);
+    // Tujuan 'merch' = merchandise (bukan jenis voucher): jumlahnya dari isi papan.
+    const moveTo =
+        move.data.to === 'merch'
+            ? { id: 0, name: 'Merchandise', quantity: stock.merch, on_board: stock.merch, movable: 0 }
+            : moveTypes.find((t) => String(t.id) === move.data.to);
     const form = useForm({ confirm: false });
     const total = stock.voucher + stock.merch + stock.limited;
     const voucherDetail = Object.entries(stock.detail)
@@ -89,12 +108,12 @@ export default function Generator({
         <AdminLayout
             active="md-generator"
             title="Generator kode unik"
-            subtitle={`Membuat kode hadiah 6 karakter untuk papan ${stock.boards} warung. Dibuat sekali, tidak ada pembuatan ulang selama program.`}
+            subtitle={`Membuat kode unik 6 karakter untuk board ${stock.boards} warung. Dibuat sekali, tidak ada pembuatan ulang selama program.`}
         >
             <div className="-mt-2 mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                     <Link
-                        href="/admin/master-data/area"
+                        href={adminUrl('/master-data/area')}
                         className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12px] font-bold"
                     >
                         <ArrowLeft className="size-3.5" /> Master data
@@ -110,17 +129,17 @@ export default function Generator({
                 {locked ? (
                     <div className="flex gap-2">
                         <Link
-                            href="/admin/cetak-voucher"
+                            href={adminUrl('/cetak-voucher')}
                             className="bg-lime flex h-9 items-center gap-1.5 rounded-full px-4 text-[12px] font-extrabold"
                         >
                             <ArrowRight className="size-4" /> Lanjut: cetak voucher
                         </Link>
-                        <span className="bg-ink/10 text-ink/45 flex h-9 items-center gap-1.5 rounded-full px-4 text-[12px] font-extrabold">
+                        <span className="bg-ink/10 text-ink flex h-9 items-center gap-1.5 rounded-full px-4 text-[12px] font-extrabold">
                             <Lock className="size-4" /> Generator terkunci
                         </span>
                     </div>
                 ) : (
-                    <Btn variant="yellow" className="h-9 rounded-full" onClick={() => setConfirmOpen(true)}>
+                    <Btn data-manage variant="yellow" className="h-9 rounded-full" onClick={() => setConfirmOpen(true)}>
                         <Play className="size-4" /> Jalankan generator
                     </Btn>
                 )}
@@ -129,18 +148,18 @@ export default function Generator({
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                 <div className="space-y-4">
                     <Card
-                        title={locked ? 'Isi papan' : 'Stok dari master data'}
+                        title={locked ? 'Isi board' : 'Stok dari master data'}
                         right={<Chip tone={locked ? 'cream' : 'lime'}>{locked ? 'Terkunci' : 'Otomatis'}</Chip>}
                     >
                         <div className="grid grid-cols-3 gap-2">
                             {(
                                 [
                                     ['Voucher', stock.voucher, locked ? 'termasuk token, bensin, kuota' : voucherDetail, 'bg-lime'],
-                                    ['Merchandise', stock.merch, 'ambil di papan', 'bg-[#0b0b0b]'],
+                                    ['Merchandise', stock.merch, 'dikirim ke alamat peserta', 'bg-[#0b0b0b]'],
                                     [
                                         'Limited edition',
                                         stock.limited,
-                                        `${stock.boards ? Math.round(stock.limited / stock.boards) : 0} per papan`,
+                                        `${stock.boards ? Math.round(stock.limited / stock.boards) : 0} per board`,
                                         'bg-[#f2b134]',
                                     ],
                                 ] as const
@@ -150,26 +169,26 @@ export default function Generator({
                                         <span className={cn('size-2 rounded-full', dot)} /> {label}
                                     </p>
                                     <p className="mt-1 text-[26px] leading-none font-extrabold">{value}</p>
-                                    <p className="text-ink/50 mt-1 text-[10px] leading-snug">{hint}</p>
+                                    <p className="text-ink mt-1 text-[10px] leading-snug">{hint}</p>
                                 </div>
                             ))}
                         </div>
                         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12px]">
                             <span className="font-extrabold">
-                                Total {total} hadiah = {stock.voucher} + {stock.merch} + {stock.limited}
+                                Total {total} kotak = {stock.voucher} + {stock.merch} + {stock.limited}
                             </span>
-                            <span className="text-ink/50">{stock.boards} papan × 25 hadiah</span>
+                            <span className="text-ink">{stock.boards} board × 25 kotak</span>
                         </div>
                         <div className="mt-2 flex items-center justify-between text-[11px]">
-                            <span className="text-ink/60">Ikuti stok di master data</span>
-                            <Link href="/admin/master-data/isi-papan" className="font-extrabold underline">
+                            <span className="text-ink">Ikuti stok di master data</span>
+                            <Link href={adminUrl('/master-data/isi-papan')} className="font-extrabold underline">
                                 Ubah jumlah di Master data
                             </Link>
                         </div>
                     </Card>
 
                     <Card
-                        title="Pembagian per papan"
+                        title="Pembagian per board"
                         right={<Chip tone={locked ? 'lime' : 'cream'}>{locked ? 'Isi sebenarnya' : 'Usulan otomatis'}</Chip>}
                     >
                         <div className="space-y-3">
@@ -177,20 +196,20 @@ export default function Generator({
                                 <div key={g.from} className="flex flex-wrap items-center justify-between gap-2">
                                     <div>
                                         <p className="text-[12px] font-extrabold">
-                                            {g.from === g.to ? g.from : `${g.from}–${g.to}`} · {g.boards} papan
+                                            {g.from === g.to ? g.from : `${g.from}–${g.to}`} · {g.boards} board
                                         </p>
-                                        <p className="text-ink/55 text-[11px]">
+                                        <p className="text-ink text-[11px]">
                                             {g.counts.voucher} voucher + {g.counts.merch} merchandise + {g.counts.limited} limited edition
                                         </p>
                                     </div>
                                     <BoardBar counts={g.counts} />
                                 </div>
                             ))}
-                            {groups.length === 0 && <p className="text-ink/50 text-[12px]">Belum ada papan. Tambah warung dulu di menu Warung.</p>}
+                            {groups.length === 0 && <p className="text-ink text-[12px]">Belum ada board. Tambah warung dulu di menu Warung.</p>}
                         </div>
                     </Card>
 
-                    <Card title="Format kode hadiah" right={<KeyRound className="text-ink/40 size-4" />}>
+                    <Card title="Format kode unik" right={<KeyRound className="text-ink size-4" />}>
                         <dl className="space-y-2 text-[12px]">
                             {(
                                 [
@@ -201,7 +220,7 @@ export default function Generator({
                                 ] as const
                             ).map(([k, v]) => (
                                 <div key={k} className="grid grid-cols-[100px_1fr] gap-2">
-                                    <dt className="text-ink/55">{k}</dt>
+                                    <dt className="text-ink">{k}</dt>
                                     <dd className="font-bold">{v}</dd>
                                 </div>
                             ))}
@@ -229,60 +248,195 @@ export default function Generator({
                                 <div className="mt-4 grid grid-cols-3 gap-2">
                                     {(
                                         [
-                                            [result.slots, 'hadiah dibuat'],
+                                            [result.slots, 'kotak terisi'],
                                             [result.unique, 'kode unik'],
                                             [result.duplicates, 'kode ganda'],
                                         ] as const
                                     ).map(([v, l]) => (
                                         <div key={l}>
                                             <p className="text-lime text-[36px] leading-none font-extrabold">{v}</p>
-                                            <p className="mt-1 text-[11px] text-white/60">{l}</p>
+                                            <p className="mt-1 text-[11px] text-white">{l}</p>
                                         </div>
                                     ))}
                                 </div>
-                                <p className="mt-4 border-t border-white/10 pt-3 text-[11px] text-white/50">
-                                    {stock.boards} papan × 25 hadiah = {stock.slots} · {stock.voucher} voucher + {stock.merch} merchandise +{' '}
+                                <p className="mt-4 border-t border-white/10 pt-3 text-[11px] text-white">
+                                    {stock.boards} board × 25 kotak = {stock.slots} · {stock.voucher} voucher + {stock.merch} merchandise +{' '}
                                     {stock.limited} limited edition{runAt ? ` · dijalankan ${runAt}` : ''}
                                 </p>
                             </section>
 
                             <Card title="Export untuk dicetak">
-                                <p className="text-ink/55 -mt-2 text-[11px]">Daftar kode dibaca admin saja. Simpan dengan aman.</p>
+                                <p className="text-ink -mt-2 text-[11px]">Daftar kode dibaca admin saja. Simpan dengan aman.</p>
                                 <div className="mt-3 space-y-2">
                                     <a
-                                        href="/admin/cetak-voucher/ekspor"
+                                        data-manage
+                                        href={adminUrl('/cetak-voucher/ekspor')}
                                         className="bg-lime flex h-10 items-center justify-center gap-1.5 rounded-full text-[12px] font-extrabold"
                                     >
                                         <Download className="size-4" /> Export CSV · {result.slots} baris
                                     </a>
                                     <a
-                                        href="/admin/generator/cetak"
+                                        href={adminUrl('/generator/cetak')}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="border-ink flex h-10 items-center justify-center gap-1.5 rounded-full border-2 text-[12px] font-extrabold"
                                     >
-                                        <FileText className="size-4" /> Daftar cetak PDF · {stock.boards} halaman, 1 per papan
+                                        <FileText className="size-4" /> Daftar cetak PDF · {stock.boards} halaman, 1 per board
                                     </a>
                                     <Link
-                                        href="/admin/cetak-voucher"
+                                        href={adminUrl('/cetak-voucher')}
                                         className="border-ink flex h-10 items-center justify-center gap-1.5 rounded-full border-2 text-[12px] font-extrabold"
                                     >
-                                        <LayoutGrid className="size-4" /> Export satu papan saja
+                                        <LayoutGrid className="size-4" /> Export satu board saja
                                     </Link>
                                 </div>
                             </Card>
 
+                            {pendingTypes.length > 0 && (
+                                <Card title="Jenis voucher belum masuk board" right={<Chip tone="cream">{pendingTypes.length} jenis</Chip>}>
+                                    <p className="text-ink text-[12px]">
+                                        Board tetap 25 kotak. Jenis yang kurang dibagi merata ke semua warung; di tiap board kotaknya diambil dari
+                                        jenis yang ada lebih dari satu di board itu, jadi tidak ada jenis yang hilang. Jumlah jenis lain di Master
+                                        data otomatis dikurangi sebanyak kotak yang diambil. Kotak yang sudah dipasang atau diklaim tidak diubah. Kode
+                                        di board tetap, tapi board yang isinya berubah harus diexport dan dicetak ulang sebelum dipasang dan
+                                        ditunjukkan ke mitra.
+                                    </p>
+                                    <p className={cn('mt-2 text-[12px] font-bold', freeSlots === 0 ? 'text-[#b42318]' : 'text-ink')}>
+                                        {freeSlots === 0
+                                            ? 'Tidak ada kotak yang bisa dibagikan: semua kotak sudah dipasang atau diklaim.'
+                                            : `${freeSlots} kotak belum dipasang dan belum diklaim.`}
+                                    </p>
+                                    <ul className="divide-ink/10 mt-3 divide-y text-[12px]">
+                                        {pendingTypes.map((t) => (
+                                            <li key={t.id} className="flex justify-between gap-3 py-2">
+                                                <span className="font-bold">{t.name}</span>
+                                                <span className="text-ink">
+                                                    di board {t.on_board} dari {t.quantity}
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                    <Btn
+                                        data-manage
+                                        variant="yellow"
+                                        className="mt-3 rounded-full"
+                                        disabled={freeSlots === 0}
+                                        onClick={() =>
+                                            confirm({
+                                                title: 'Bagikan jenis voucher ke board?',
+                                                message:
+                                                    'Jenis yang kurang dibagi merata ke semua warung tanpa menghilangkan jenis lain dari board-nya; jumlah jenis lain dikurangi otomatis. Setelah ini, cetak ulang kode untuk board yang disebutkan.',
+                                                confirmLabel: 'Bagikan',
+                                                onConfirm: () => router.post(adminUrl('/generator/bagikan'), {}, { preserveScroll: true }),
+                                            })
+                                        }
+                                    >
+                                        Bagikan ke board
+                                    </Btn>
+                                </Card>
+                            )}
+
+                            {moveTypes.length > 1 && (
+                                <Card title="Ganti jenis voucher di board">
+                                    <p className="text-ink text-[12px]">
+                                        Contoh: semua Warnet diganti menjadi Rental PS. Kode di board tetap sama, hanya benefitnya yang berganti.
+                                    </p>
+                                    <div className="mt-3 space-y-3">
+                                        <label className="block text-[12px] font-bold">
+                                            1. Jenis voucher yang diganti
+                                            <SelectInput
+                                                value={move.data.from}
+                                                onChange={(v) => move.setData('from', v)}
+                                                placeholder="Pilih jenis, mis. Warnet"
+                                                options={moveTypes.filter((t) => t.movable > 0).map((t) => ({ value: String(t.id), label: t.name }))}
+                                                className="mt-1"
+                                            />
+                                        </label>
+                                        <label className="block text-[12px] font-bold">
+                                            2. Diganti menjadi
+                                            <SelectInput
+                                                value={move.data.to}
+                                                onChange={(v) => move.setData('to', v)}
+                                                placeholder="Pilih jenis, mis. Rental PS"
+                                                options={[
+                                                    { value: 'merch', label: 'Merchandise (barang, dikirim ke alamat peserta)' },
+                                                    ...moveTypes
+                                                        .filter((t) => String(t.id) !== move.data.from)
+                                                        .map((t) => ({ value: String(t.id), label: t.name })),
+                                                ]}
+                                                className="mt-1"
+                                            />
+                                        </label>
+                                        <label className="block text-[12px] font-bold">
+                                            3. Berapa kotak
+                                            <TextInput
+                                                type="number"
+                                                min={1}
+                                                max={moveFrom?.movable}
+                                                value={move.data.count}
+                                                onChange={(e) => move.setData('count', e.target.value)}
+                                                placeholder={moveFrom ? `Kosongkan = semua (${moveFrom.movable} kotak)` : 'Pilih jenis dulu'}
+                                                className="mt-1"
+                                            />
+                                            {moveFrom && (
+                                                <span className="text-ink mt-1 block text-[11px] font-normal">
+                                                    {moveFrom.name}: {moveFrom.on_board} kotak di board, {moveFrom.movable} bisa diganti{' '}
+                                                    {moveFrom.on_board > moveFrom.movable
+                                                        ? ` (${moveFrom.on_board - moveFrom.movable} sudah dipakai, dipilih peserta, atau terpasang, jadi tidak diganti)`
+                                                        : ''}{' '}
+                                                    .
+                                                </span>
+                                            )}
+                                        </label>
+                                    </div>
+                                    {moveFrom &&
+                                        moveTo &&
+                                        (() => {
+                                            const n = Math.min(Number(move.data.count) || moveFrom.movable, moveFrom.movable);
+                                            return (
+                                                <p className="bg-lime-soft mt-3 rounded-xl px-3 py-2 text-[12px] font-bold">
+                                                    {n} kotak {moveFrom.name} akan menjadi {moveTo.name}. Jumlah {moveFrom.name} {moveFrom.quantity} →{' '}
+                                                    {Math.max(0, moveFrom.quantity - n)}, {moveTo.name} {moveTo.quantity} → {moveTo.quantity + n}.
+                                                </p>
+                                            );
+                                        })()}
+                                    <FieldError message={(move.errors as Record<string, string>).move ?? move.errors.to ?? move.errors.count} />
+                                    <Btn
+                                        data-manage
+                                        variant="yellow"
+                                        className="mt-3 rounded-full"
+                                        disabled={!moveFrom || !moveTo || move.processing}
+                                        onClick={() =>
+                                            confirm({
+                                                title: `Ganti ${Math.min(Number(move.data.count) || moveFrom!.movable, moveFrom!.movable)} kotak ${moveFrom!.name} menjadi ${moveTo!.name}?`,
+                                                message:
+                                                    'Kode di board tetap sama. Data warung, mitra, dan QR warung tidak berubah. Tidak bisa dibatalkan otomatis.',
+                                                confirmLabel: 'Ganti',
+                                                onConfirm: () =>
+                                                    move.post(adminUrl('/generator/pindahkan'), {
+                                                        preserveScroll: true,
+                                                        onSuccess: () => move.reset(),
+                                                    }),
+                                            })
+                                        }
+                                    >
+                                        Ganti jenis voucher
+                                    </Btn>
+                                </Card>
+                            )}
+
                             {emptyBoards.length > 0 && (
-                                <Card title="Papan baru belum terisi">
-                                    <p className="text-ink/60 text-[12px]">
+                                <Card title="Board baru belum terisi">
+                                    <p className="text-ink text-[12px]">
                                         {emptyBoards.join(', ')} ditambahkan setelah generator dijalankan. Isi dari sisa stok master data.
                                     </p>
                                     <Btn
+                                        data-manage
                                         variant="yellow"
                                         className="mt-3 rounded-full"
-                                        onClick={() => router.post('/admin/generator/isi', {}, { preserveScroll: true })}
+                                        onClick={() => router.post(adminUrl('/generator/isi'), {}, { preserveScroll: true })}
                                     >
-                                        Isi papan baru
+                                        Isi board baru
                                     </Btn>
                                 </Card>
                             )}
@@ -292,8 +446,8 @@ export default function Generator({
                                     <Lock className="size-4" /> Terkunci
                                 </h2>
                                 <p className="mt-2 text-[12px] leading-relaxed text-[#7a5410]">
-                                    Hadiah dan kode dibuat sekali dan tidak pernah dibuat ulang selama program. Papan tidak diisi ulang. Tombol jalankan
-                                    tidak tersedia lagi.
+                                    Isi kotak dan kode dibuat sekali dan tidak pernah dibuat ulang selama program. Board tidak diisi ulang. Tombol
+                                    jalankan tidak tersedia lagi.
                                 </p>
                             </section>
                         </>
@@ -304,7 +458,7 @@ export default function Generator({
                                     {(
                                         [
                                             [checks.totalMatches, `Total ${stock.slots} = ${stock.voucher} + ${stock.merch} + ${stock.limited}`],
-                                            [checks.boards > 0, `${checks.boards} papan × 25 hadiah = ${stock.slots} slot`],
+                                            [checks.boards > 0, `${checks.boards} board × 25 kotak = ${stock.slots} kotak`],
                                             [true, 'Kode dibuat unik, dicek tanpa ganda saat jalan'],
                                             [
                                                 checks.outletsActive === checks.outlets && checks.outlets > 0,
@@ -328,8 +482,8 @@ export default function Generator({
                                         </li>
                                     ))}
                                 </ul>
-                                <p className="text-ink/45 mt-2 text-[10px]">
-                                    Sebaiknya semua QR lolos uji scan sebelum papan dicetak: scan QR tiap warung dengan HP yang sedang masuk sebagai
+                                <p className="text-ink mt-2 text-[10px]">
+                                    Sebaiknya semua QR lolos uji scan sebelum board dicetak: scan QR tiap warung dengan HP yang sedang masuk sebagai
                                     admin.
                                 </p>
                             </Card>
@@ -346,31 +500,31 @@ export default function Generator({
                                     </button>
                                 }
                             >
-                                <p className="text-ink/50 -mt-2 text-[11px]">7 baris pertama · belum disimpan</p>
+                                <p className="text-ink -mt-2 text-[11px]">7 baris pertama · belum disimpan</p>
                                 <div className="mt-2 overflow-x-auto">
                                     <table className="w-full min-w-[420px] text-[12px]">
-                                    <thead>
-                                        <tr className="text-ink/50 text-left text-[11px]">
-                                            <th className="py-1.5 font-semibold">Papan</th>
-                                            <th className="py-1.5 font-semibold">Posisi</th>
-                                            <th className="py-1.5 font-semibold">Jenis</th>
-                                            <th className="py-1.5 font-semibold">Kode</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-ink/5 divide-y">
-                                        {preview.map((p) => (
-                                            <tr key={p.position}>
-                                                <td className="py-1.5 font-extrabold">{p.board}</td>
-                                                <td className="py-1.5">{p.position}</td>
-                                                <td className="py-1.5">
-                                                    <span className="flex items-center gap-1.5">
-                                                        <span className={cn('size-2 rounded-full', KIND_DOT[p.kind])} /> {p.kind}
-                                                    </span>
-                                                </td>
-                                                <td className="py-1.5 font-mono font-extrabold">{p.code}</td>
+                                        <thead>
+                                            <tr className="text-ink text-left text-[11px]">
+                                                <th className="py-1.5 font-semibold">Board</th>
+                                                <th className="py-1.5 font-semibold">Posisi</th>
+                                                <th className="py-1.5 font-semibold">Jenis</th>
+                                                <th className="py-1.5 font-semibold">Kode</th>
                                             </tr>
-                                        ))}
-                                    </tbody>
+                                        </thead>
+                                        <tbody className="divide-ink/5 divide-y">
+                                            {preview.map((p) => (
+                                                <tr key={p.position}>
+                                                    <td className="py-1.5 font-extrabold">{p.board}</td>
+                                                    <td className="py-1.5">{p.position}</td>
+                                                    <td className="py-1.5">
+                                                        <span className="flex items-center gap-1.5">
+                                                            <span className={cn('size-2 rounded-full', KIND_DOT[p.kind])} /> {p.kind}
+                                                        </span>
+                                                    </td>
+                                                    <td className="py-1.5 font-mono font-extrabold">{p.code}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
                                     </table>
                                 </div>
                             </Card>
@@ -397,9 +551,9 @@ export default function Generator({
                     </span>
                     <h2 className="text-[17px] font-extrabold">Jalankan generator?</h2>
                 </div>
-                <p className="text-ink/60 mt-2 text-[12px] leading-relaxed">
-                    Sistem membuat {stock.slots} hadiah dan {stock.slots} kode unik di {stock.boards} papan. Setelah dijalankan, tidak bisa diulang dan
-                    papan tidak diisi ulang.
+                <p className="text-ink mt-2 text-[12px] leading-relaxed">
+                    Sistem mengisi {stock.slots} kotak dan membuat {stock.slots} kode unik di {stock.boards} board. Setelah dijalankan, tidak bisa
+                    diulang dan board tidak diisi ulang.
                 </p>
                 <dl className="bg-cream mt-3 divide-y divide-[#ece6cc] rounded-xl px-4 py-1 text-[12px]">
                     {(
@@ -407,11 +561,11 @@ export default function Generator({
                             ['Voucher', stock.voucher],
                             ['Merchandise', stock.merch],
                             ['Limited edition', stock.limited],
-                            ['Papan', `${stock.boards} × 25 hadiah = ${stock.slots}`],
+                            ['Papan', `${stock.boards} × 25 kotak = ${stock.slots}`],
                         ] as const
                     ).map(([k, v]) => (
                         <div key={k} className="flex justify-between py-2">
-                            <dt className="text-ink/60">{k}</dt>
+                            <dt className="text-ink">{k}</dt>
                             <dd className="font-extrabold">{v}</dd>
                         </div>
                     ))}
@@ -423,7 +577,7 @@ export default function Generator({
                 )}
                 {!checks.totalMatches && (
                     <p className="mt-2 rounded-xl bg-[#fde0dc] px-3 py-2.5 text-[12px] font-bold text-[#b42318]">
-                        Total stok ({total}) belum sama dengan {stock.slots} hadiah. Merchandise dan limited edition dibagi dulu, hadiah lainnya diisi
+                        Total stok ({total}) belum sama dengan {stock.slots} kotak. Merchandise dan limited edition dibagi dulu, kotak lainnya diisi
                         voucher acak berbobot jumlah tiap jenis.
                     </p>
                 )}
@@ -445,12 +599,13 @@ export default function Generator({
                         variant="yellow"
                         className="h-10 justify-center rounded-full"
                         disabled={!form.data.confirm || form.processing}
-                        onClick={() => form.post('/admin/generator/jalankan', { preserveScroll: true, onSuccess: () => setConfirmOpen(false) })}
+                        onClick={() => form.post(adminUrl('/generator/jalankan'), { preserveScroll: true, onSuccess: () => setConfirmOpen(false) })}
                     >
                         <Play className="size-4" /> Jalankan generator
                     </Btn>
                 </div>
             </Modal>
+            {confirmDialog}
         </AdminLayout>
     );
 }

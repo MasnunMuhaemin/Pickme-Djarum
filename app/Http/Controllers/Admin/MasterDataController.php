@@ -6,13 +6,17 @@ use App\Http\Controllers\Controller;
 use App\Models\Area;
 use App\Models\Claim;
 use App\Models\Outlet;
+use App\Models\PackCode;
 use App\Models\Participant;
 use App\Models\Partner;
+use App\Models\PartnerPayout;
 use App\Models\Setting;
 use App\Models\Slot;
+use App\Models\Voucher;
 use App\Models\VoucherType;
 use App\Services\SlotPrizeService;
 use App\Support\ActivityLogger;
+use App\Support\ExportGuard;
 use App\Support\GeoPoint;
 use App\Support\Mask;
 use Illuminate\Http\RedirectResponse;
@@ -53,14 +57,20 @@ class MasterDataController extends Controller
     }
 
     /** Warung (desain): ringkasan, tabel warung dengan slot terpakai, status, dan QR. */
-    public function warung(): Response
+    public function warung(Request $request): Response
     {
         $counts = Slot::query()->selectRaw("board_id, count(*) as total, sum(case when status = 'used' then 1 else 0 end) as used")
             ->groupBy('board_id')->get()->keyBy('board_id');
         $usedQr = Claim::distinct()->pluck('outlet_id')->flip();
-        $outlets = Outlet::with(['areas', 'voucherTypes', 'board', 'area'])->orderBy('code')->get();
+        // Sisa QR bungkus rokok per warung (kode yang belum dipakai klaim).
+        $packLeft = PackCode::where('status', 'unused')->selectRaw('outlet_id, count(*) as n')->groupBy('outlet_id')->pluck('n', 'outlet_id');
+        $showArchive = $request->query('arsip') === '1';
+        $outlets = Outlet::with(['areas', 'voucherTypes', 'board', 'area', 'partner'])
+            ->when(! $showArchive, fn ($q) => $q->whereNull('archived_at'))
+            ->orderBy('code')->get();
 
         return Inertia::render('admin/master-warung', [
+            'arsip' => $showArchive,
             'stats' => [
                 'active' => $outlets->filter(fn (Outlet $o) => $o->status === 'active' && ($counts[$o->board?->id]->total ?? 0) > 0)->count(),
                 'paused' => $outlets->where('status', '!=', 'active')->count(),
@@ -74,17 +84,22 @@ class MasterDataController extends Controller
                 'code' => $o->code,
                 'name' => $o->name,
                 'area' => $o->area?->name,
+                'owner' => $o->partner?->name,
                 'used' => (int) ($counts[$o->board?->id]->used ?? 0),
                 'total' => (int) ($counts[$o->board?->id]->total ?? 0),
+                'remaining' => max(0, (int) ($counts[$o->board?->id]->total ?? 0) - (int) ($counts[$o->board?->id]->used ?? 0)),
+                'pack_left' => (int) ($packLeft[$o->id] ?? 0),
                 'empty' => ($counts[$o->board?->id]->total ?? 0) === 0,
                 'active' => $o->status === 'active',
+                'archived' => $o->archived_at !== null,
+                'account' => $o->partner ? ($o->partner->status === 'active' ? 'Aktif' : 'Nonaktif') : 'Belum ada',
                 // QR dianggap teruji setelah ada klaim pertama dari warung ini.
                 'qr_used' => $usedQr->has($o->id),
                 'qr_tested' => $o->qr_tested_at?->format('d/m H:i'),
                 'location' => $o->lat !== null ? "{$o->lat}, {$o->lng}" : '',
                 'whatsapp' => $o->whatsapp,
                 'wa' => Mask::waLink($o->whatsapp, "Halo {$o->name}, ini admin PICKME."),
-                'qr' => url($o->code),
+                'qr' => route('qr.outlet', $o->code),
                 'area_ids' => $o->areas->pluck('id'),
                 'areas' => $o->areas->pluck('name'),
                 'voucher_type_ids' => $o->voucherTypes->pluck('id'),
@@ -136,7 +151,7 @@ class MasterDataController extends Controller
             ActivityLogger::log('board.stock_updated', 'settings', null, ['merch' => $data['merch'], 'limited' => $data['limited']], $request->user());
         });
 
-        return back()->with('status', 'Isi papan disimpan.');
+        return back()->with('status', 'Isi board disimpan.');
     }
 
     /** Semua QR warung dalam satu halaman untuk diunduh atau dicetak. */
@@ -149,7 +164,7 @@ class MasterDataController extends Controller
                 'code' => $o->code,
                 'name' => $o->name,
                 'area' => $o->area?->name,
-                'qr' => url($o->code),
+                'qr' => route('qr.outlet', $o->code),
                 'qr_used' => $usedQr->has($o->id),
                 'qr_tested' => $o->qr_tested_at?->format('d/m H:i'),
             ]),
@@ -157,51 +172,153 @@ class MasterDataController extends Controller
     }
 
     /** Ekspor CSV daftar warung. */
-    public function exportOutlets(): StreamedResponse
+    public function exportOutlets(Request $request): StreamedResponse
     {
-        return response()->streamDownload(function () {
+        ExportGuard::authorizeAndLog($request, 'warung');
+
+        // Filter sama dengan tabel Warung (cari, area, status, akun, arsip) supaya CSV sama dengan yang terlihat.
+        $q = trim((string) $request->query('q'));
+        $area = (int) $request->query('area');
+        $outlets = Outlet::with(['area', 'board.slots', 'partner'])
+            ->when($request->query('arsip') !== '1', fn ($w) => $w->whereNull('archived_at'))
+            ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w->where('code', 'like', "%{$q}%")->orWhere('name', 'like', "%{$q}%")
+                ->orWhereHas('areas', fn ($a) => $a->where('name', 'like', "%{$q}%"))))
+            ->when($area, fn ($w) => $w->where(fn ($w) => $w->where('area_id', $area)->orWhereHas('areas', fn ($a) => $a->where('areas.id', $area))))
+            ->when($request->query('status') === 'aktif', fn ($w) => $w->where('status', 'active'))
+            ->when($request->query('status') === 'dijeda', fn ($w) => $w->where('status', '!=', 'active'))
+            ->when($request->query('akun') === 'ada', fn ($w) => $w->whereHas('partner'))
+            ->when($request->query('akun') === 'belum', fn ($w) => $w->whereDoesntHave('partner'))
+            ->orderBy('code')->get();
+        // Urutan sama dengan kolom yang disortir di tabel (?sort=&dir=).
+        $usedQr = Claim::distinct()->pluck('outlet_id')->flip();
+        $used = fn (Outlet $o) => $o->board?->slots->where('status', 'used')->count() ?? 0;
+        $key = match ((string) $request->query('sort')) {
+            'code' => fn (Outlet $o) => $o->code,
+            'name' => fn (Outlet $o) => mb_strtolower($o->name),
+            'owner' => fn (Outlet $o) => mb_strtolower($o->partner?->name ?? "\u{10FFFF}"),
+            'area' => fn (Outlet $o) => mb_strtolower($o->area?->name ?? "\u{10FFFF}"),
+            'used' => $used,
+            'remaining' => fn (Outlet $o) => ($o->board?->slots->count() ?? 0) - $used($o),
+            'qr' => fn (Outlet $o) => $usedQr->has($o->id) ? 1 : 0,
+            'pack' => fn (Outlet $o) => PackCode::where('outlet_id', $o->id)->where('status', 'unused')->count(),
+            'account' => fn (Outlet $o) => $o->partner ? ($o->partner->status === 'active' ? 'Aktif' : 'Nonaktif') : 'Belum ada',
+            'status' => fn (Outlet $o) => $o->archived_at ? 2 : ($o->status === 'active' ? 0 : 1),
+            default => null,
+        };
+        if ($key) {
+            $outlets = ($request->query('dir') === 'desc' ? $outlets->sortByDesc($key) : $outlets->sortBy($key))->values();
+        }
+
+        return response()->streamDownload(function () use ($outlets) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Titik', 'Nama warung', 'Area', 'Status', 'Hadiah terpakai', 'Total hadiah', 'Alamat QR']);
-            foreach (Outlet::with(['area', 'board.slots'])->orderBy('code')->get() as $o) {
+            fputcsv($out, ['ID', 'Titik', 'Nama warung', 'WhatsApp', 'Area', 'Latitude', 'Longitude', 'Status', 'Kotak terpakai', 'Total kotak', 'Alamat QR']);
+            foreach ($outlets as $o) {
                 $slots = $o->board?->slots ?? collect();
-                fputcsv($out, [$o->code, $o->name, $o->area?->name, $o->status === 'active' ? 'Aktif' : 'Dijeda',
-                    $slots->where('status', 'used')->count(), $slots->count(), url($o->code)]);
+                fputcsv($out, [$o->id, $o->code, $o->name, $o->whatsapp, $o->area?->name, $o->lat, $o->lng,
+                    $o->status === 'active' ? 'Aktif' : 'Dijeda', $slots->where('status', 'used')->count(), $slots->count(), route('qr.outlet', $o->code)]);
             }
             fclose($out);
         }, 'warung.csv', ['Content-Type' => 'text/csv']);
+    }
+
+    /** Export seluruh mitra (termasuk akun warung) dengan jumlah penukaran dan status pembayaran. */
+    public function exportPartners(Request $request): StreamedResponse
+    {
+        ExportGuard::authorizeAndLog($request, 'mitra');
+
+        // Filter sama dengan tabel Mitra: tab (?jenis=warung|mitra), jenis mitra, status, cari, arsip.
+        $q = trim((string) $request->query('q'));
+        $query = Partner::with(['area', 'voucherTypes', 'outlet'])
+            ->when($request->query('arsip') !== '1', fn ($w) => $w->whereNull('archived_at'))
+            ->when($request->query('jenis') === 'warung', fn ($w) => $w->where('type', 'outlet'))
+            ->when($request->query('jenis') === 'mitra', fn ($w) => $w->where('type', '!=', 'outlet'))
+            ->when(in_array($request->query('tipe'), ['umum', 'kuota'], true), fn ($w) => $w->where('type', $request->query('tipe')))
+            ->when($request->query('status') === 'aktif', fn ($w) => $w->where('status', 'active'))
+            ->when($request->query('status') === 'nonaktif', fn ($w) => $w->where('status', '!=', 'active'))
+            ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w->where('name', 'like', "%{$q}%")->orWhere('whatsapp', 'like', "%{$q}%")
+                ->orWhereHas('outlet', fn ($o) => $o->where('name', 'like', "%{$q}%")->orWhere('code', 'like', "%{$q}%"))))
+            ->orderBy('name');
+        $partners = $query->get();
+        $redeemed = Voucher::whereIn('partner_id', $partners->pluck('id'))->whereNotNull('redeemed_at')->get()->groupBy('partner_id');
+        $payouts = PartnerPayout::whereIn('partner_id', $partners->pluck('id'))->orderBy('week_start')->get()->keyBy('partner_id');
+        // Urutan sama dengan kolom yang disortir di tabel (?sort=&dir=).
+        $key = match ((string) $request->query('sort')) {
+            'name' => fn (Partner $p) => mb_strtolower($p->type === 'outlet' ? ($p->outlet?->name ?? $p->name) : $p->name),
+            'login' => fn (Partner $p) => $p->last_login_at?->timestamp ?? -1,
+            'redeemed' => fn (Partner $p) => ($redeemed[$p->id] ?? collect())->count(),
+            'value' => fn (Partner $p) => ($redeemed[$p->id] ?? collect())->sum(fn ($v) => $v->amount()),
+            'payout' => fn (Partner $p) => $payouts[$p->id]->status ?? 'menunggu_bayar',
+            'status' => fn (Partner $p) => $p->archived_at ? 2 : ($p->status === 'active' ? 0 : 1),
+            default => null,
+        };
+        if ($key) {
+            $partners = ($request->query('dir') === 'desc' ? $partners->sortByDesc($key) : $partners->sortBy($key))->values();
+        }
+
+        return response()->streamDownload(function () use ($partners, $redeemed) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, ['ID', 'Nama', 'Jenis', 'WhatsApp', 'Alamat', 'Link Maps', 'Latitude', 'Longitude', 'Area ID',
+                'Jenis voucher', 'Status', 'Ada PIN', 'Terakhir masuk', 'Voucher ditukar', 'Nominal']);
+            $partners->chunk(500)->each(function ($rows) use ($out, $redeemed) {
+                foreach ($rows as $p) {
+                    $done = $redeemed[$p->id] ?? collect();
+                    fputcsv($out, [
+                        $p->id, $p->name, $p->type, $p->whatsapp, $p->address, $p->maps_url, $p->lat, $p->lng, $p->area_id,
+                        $p->voucherTypes->pluck('name')->implode('; '), $p->status, $p->pin_hash ? 'Ya' : 'Tidak',
+                        $p->last_login_at?->format('Y-m-d H:i'), $done->count(), $done->sum(fn ($v) => $v->amount()),
+                    ]);
+                }
+            });
+            fclose($out);
+        }, 'mitra.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function area(): Response
     {
         return Inertia::render('admin/master-area', [
             'areas' => Area::withCount('coveringOutlets')->orderBy('name')->get()->map(fn (Area $a) => [
-                'id' => $a->id, 'name' => $a->name, 'delivery' => (bool) $a->is_delivery_area, 'outlets' => $a->covering_outlets_count,
+                'id' => $a->id, 'name' => $a->name, 'delivery' => (bool) $a->is_delivery_area, 'active' => (bool) $a->active,
+                'outlets' => $a->covering_outlets_count,
                 'location' => $a->lat !== null ? "{$a->lat}, {$a->lng}" : '',
+                'lat' => $a->lat !== null ? (string) (float) $a->lat : '',
+                'lng' => $a->lng !== null ? (string) (float) $a->lng : '',
+                'radius' => $a->radius_m !== null ? (string) $a->radius_m : '',
             ]),
         ]);
     }
 
-    public function mitra(): Response
+    public function mitra(Request $request): Response
     {
+        $showArchive = $request->query('arsip') === '1';
+
         return Inertia::render('admin/master-mitra', [
-            'partners' => Partner::with(['outlet', 'voucherTypes'])->withCount('voucherTypes')->orderBy('name')->get()->map(fn (Partner $p) => [
-                'id' => $p->id,
-                'name' => $p->name,
-                'kind' => $p->type,
-                'outlet' => $p->outlet ? "{$p->outlet->code} · {$p->outlet->name}" : null,
-                'whatsapp' => $p->whatsapp,
-                'wa' => Mask::waLink($p->whatsapp, "Halo {$p->name}, ini admin PICKME."),
-                'active' => $p->status === 'active',
-                'has_pin' => (bool) $p->pin_hash,
-                'types' => $p->voucher_types_count,
-                'type_names' => $p->voucherTypes->pluck('name')->implode(', '),
-                'address' => $p->address,
-                'maps_url' => $p->maps_url,
-                'location' => $p->lat !== null ? "{$p->lat}, {$p->lng}" : '',
-                'last_login' => $p->last_login_at
-                    ? ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'][$p->last_login_at->dayOfWeek].', '.$p->last_login_at->format('d/m H:i')
-                    : null,
-            ]),
+            'arsip' => $showArchive,
+            'partners' => Partner::with(['outlet', 'voucherTypes'])->withCount('voucherTypes')
+                ->when(! $showArchive, fn ($q) => $q->whereNull('archived_at'))
+                ->orderBy('name')->get()->map(fn (Partner $p) => [
+                    'id' => $p->id,
+                    'name' => $p->name,
+                    'kind' => $p->type,
+                    'outlet' => $p->outlet ? "{$p->outlet->code} · {$p->outlet->name}" : null,
+                    'whatsapp' => $p->whatsapp,
+                    'wa' => Mask::waLink($p->whatsapp, "Halo {$p->name}, ini admin PICKME."),
+                    'active' => $p->status === 'active',
+                    'archived' => $p->archived_at !== null,
+                    'has_pin' => (bool) $p->pin_hash,
+                    'types' => $p->voucher_types_count,
+                    'type_names' => $p->voucherTypes->pluck('name')->implode(', '),
+                    'redeemed' => Voucher::where('partner_id', $p->id)->whereNotNull('redeemed_at')->count(),
+                    'redeemed_value' => (int) Voucher::where('partner_id', $p->id)->whereNotNull('redeemed_at')->get()->sum(fn ($v) => $v->amount()),
+                    'payout' => PartnerPayout::where('partner_id', $p->id)->latest('week_start')->value('status') ?? 'menunggu_bayar',
+                    'address' => $p->address,
+                    'maps_url' => $p->maps_url,
+                    'location' => $p->lat !== null ? "{$p->lat}, {$p->lng}" : '',
+                    'last_login' => $p->last_login_at
+                        ? ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'][$p->last_login_at->dayOfWeek].', '.$p->last_login_at->format('d/m H:i')
+                        : null,
+                    // Nilai mentah untuk mengurutkan kolom "Terakhir masuk" (teks tanggal tidak bisa diurutkan).
+                    'last_login_ts' => $p->last_login_at?->timestamp,
+                ]),
             // Warung yang belum punya akun, untuk form tambah akun warung.
             'freeOutlets' => Outlet::whereNotIn('id', Partner::whereNotNull('outlet_id')->pluck('outlet_id'))->orderBy('code')->get()
                 ->map(fn (Outlet $o) => ['id' => $o->id, 'name' => "{$o->code} · {$o->name}"]),
@@ -214,6 +331,7 @@ class MasterDataController extends Controller
         $outletsWithChoice = DB::table('outlet_voucher_type')->distinct()->pluck('outlet_id');
         // Warung tanpa pilihan memakai semua jenis, jadi ikut dihitung untuk tiap jenis.
         $openOutlets = Outlet::whereNotIn('id', $outletsWithChoice)->orderBy('code')->pluck('code');
+        $onBoard = app(SlotPrizeService::class)->onBoard();
 
         return Inertia::render('admin/master-voucher', [
             'types' => $types->map(fn (VoucherType $t) => [
@@ -225,6 +343,8 @@ class MasterDataController extends Controller
                 'outlets' => $t->outlets->pluck('code')->merge($openOutlets)->unique()->sort()->values(),
                 'value' => $t->value,
                 'quantity' => $t->quantity,
+                // Kotak di papan yang berisi jenis ini; null sebelum generator dijalankan (semua jenis ikut saat itu).
+                'on_board' => Slot::exists() ? (int) ($onBoard[$t->id] ?? 0) : null,
                 'fulfillment' => $t->fulfillment,
                 'fulfillment_label' => self::FULFILLMENTS[$t->fulfillment] ?? $t->fulfillment,
             ]),
@@ -247,7 +367,9 @@ class MasterDataController extends Controller
         $type = VoucherType::create($this->validated($request));
         ActivityLogger::log('master.voucher_type', 'voucher_type', $type->id, ['action' => 'create', 'name' => $type->name], $request->user());
 
-        return back()->with('status', "Jenis voucher {$type->name} ditambahkan.");
+        return back()->with('status', Slot::exists()
+            ? "Jenis voucher {$type->name} ditambahkan, tapi belum masuk board. Bagikan lewat Generator > Bagikan ke board."
+            : "Jenis voucher {$type->name} ditambahkan.");
     }
 
     public function updateType(Request $request, VoucherType $voucherType): RedirectResponse
@@ -271,6 +393,28 @@ class MasterDataController extends Controller
         return back()->with('status', 'Jenis voucher dihapus.');
     }
 
+    /** Arsipkan atau kembalikan mitra. */
+    public function toggleArchivePartner(Request $request, Partner $partner): RedirectResponse
+    {
+        abort_unless($request->user()->canManage(), 403);
+        $archive = $partner->archived_at === null;
+        $partner->update(['archived_at' => $archive ? now() : null]);
+        ActivityLogger::log('master.partner_archive', 'partner', $partner->id, ['archived' => $archive], $request->user());
+
+        return back()->with('status', $archive ? "Mitra {$partner->name} diarsipkan." : "Mitra {$partner->name} dikembalikan.");
+    }
+
+    /** Arsipkan atau kembalikan warung. Warung terarsip tetap di database dan tidak tampil di tabel utama. */
+    public function toggleArchiveOutlet(Request $request, Outlet $outlet): RedirectResponse
+    {
+        abort_unless($request->user()->canManage(), 403);
+        $archive = $outlet->archived_at === null;
+        $outlet->update(['archived_at' => $archive ? now() : null]);
+        ActivityLogger::log('master.outlet_archive', 'outlet', $outlet->id, ['archived' => $archive, 'code' => $outlet->code], $request->user());
+
+        return back()->with('status', $archive ? "Warung {$outlet->code} diarsipkan." : "Warung {$outlet->code} dikembalikan.");
+    }
+
     /** Titik baru otomatis mendapat alamat QR (/KODE) dan papan 25 slot A1 sampai E5 dengan kode acak. */
     /** Aturan isian warung: banyak area kos (minimal satu) dan jenis voucher untuk papannya (boleh kosong = semua). */
     private function outletRules(): array
@@ -288,6 +432,36 @@ class MasterDataController extends Controller
                     $fail('Titik peta tidak dikenali. Tempel koordinat dari Google Maps, mis. -6.9733, 107.6301.');
                 }
             }],
+        ];
+    }
+
+    /**
+     * Latitude, longitude, dan radius (meter) area dari isian admin. Lat dan lng diisi berdua atau dikosongkan berdua.
+     *
+     * @return array{lat: ?float, lng: ?float, radius_m: ?int}
+     */
+    private static function areaCircle(Request $request): array
+    {
+        $data = $request->validate([
+            'lat' => ['nullable', 'required_with:lng', 'numeric', 'between:-90,90'],
+            'lng' => ['nullable', 'required_with:lat', 'numeric', 'between:-180,180'],
+            'radius' => ['nullable', 'integer', 'min:10', 'max:20000'],
+        ], [
+            'lat.required_with' => 'Isi latitude juga.',
+            'lng.required_with' => 'Isi longitude juga.',
+            'lat.numeric' => 'Latitude berupa angka, mis. -6.9755.',
+            'lat.between' => 'Latitude antara -90 dan 90.',
+            'lng.numeric' => 'Longitude berupa angka, mis. 107.6262.',
+            'lng.between' => 'Longitude antara -180 dan 180.',
+            'radius.integer' => 'Radius berupa angka meter tanpa koma.',
+            'radius.min' => 'Radius minimal 10 meter.',
+            'radius.max' => 'Radius maksimal 20.000 meter.',
+        ]);
+
+        return [
+            'lat' => isset($data['lat']) ? (float) $data['lat'] : null,
+            'lng' => isset($data['lng']) ? (float) $data['lng'] : null,
+            'radius_m' => isset($data['radius']) ? (int) $data['radius'] : null,
         ];
     }
 
@@ -324,7 +498,7 @@ class MasterDataController extends Controller
         }
         ActivityLogger::log('master.outlet_created', 'outlet', $outlet->id, ['code' => $code], $request->user());
 
-        return back()->with('status', "Warung {$code} ditambahkan dengan 25 hadiah. Alamat QR: ".url($code));
+        return back()->with('status', "Warung {$code} ditambahkan dengan 25 kotak. Alamat QR: ".route('qr.outlet', $code));
     }
 
     /** Ubah warung: nama, area kos, dan jenis voucher papannya. Slot kosong yang jenisnya tidak dipilih lagi diisi ulang. */
@@ -345,23 +519,44 @@ class MasterDataController extends Controller
             'from' => $before, 'to' => ['areas' => $areaIds, 'voucher_types' => $typeIds], 'slots_refilled' => $fixed,
         ], $request->user());
 
-        return back()->with('status', "Warung {$outlet->code} diperbarui.".($fixed ? " {$fixed} hadiah kosong diisi ulang." : ''));
+        return back()->with('status', "Warung {$outlet->code} diperbarui.".($fixed ? " {$fixed} kotak kosong diisi ulang." : ''));
     }
 
-    /** Titik tengah area kos untuk pin area di CMS Peta. Kosong = pin area tidak tampil. */
+    /** Titik tengah dan radius area kos untuk lingkaran area di CMS Peta. Kosong = lingkaran area tidak tampil. */
     public function updateAreaPoint(Request $request, Area $area): RedirectResponse
     {
-        $data = $request->validate(['location' => $this->outletRules()['location']]);
-        $area->update(self::coordinates($data['location'] ?? null));
+        $area->update(self::areaCircle($request));
         ActivityLogger::log('master.area', 'area', $area->id, ['action' => 'point', 'name' => $area->name], $request->user());
 
         return back()->with('status', "Titik area {$area->name} diperbarui.");
     }
 
+    /** Ubah nama area kos. */
+    public function updateArea(Request $request, Area $area): RedirectResponse
+    {
+        abort_unless($request->user()->canManage(), 403);
+        $data = $request->validate(['name' => ['required', 'string', 'max:60', Rule::unique('areas', 'name')->ignore($area->id)]]);
+        $before = $area->name;
+        $area->update([...$data, ...self::areaCircle($request)]);
+        ActivityLogger::log('master.area', 'area', $area->id, ['action' => 'rename', 'from' => $before, 'to' => $data['name']], $request->user());
+
+        return back()->with('status', "Area {$area->name} diperbarui.");
+    }
+
+    /** Aktif/nonaktifkan area tanpa menghapus datanya. */
+    public function toggleAreaActive(Request $request, Area $area): RedirectResponse
+    {
+        abort_unless($request->user()->canManage(), 403);
+        $area->update(['active' => ! $area->active]);
+        ActivityLogger::log('master.area', 'area', $area->id, ['action' => 'active', 'active' => $area->active], $request->user());
+
+        return back()->with('status', "Area {$area->name}: ".($area->active ? 'diaktifkan' : 'dinonaktifkan').'.');
+    }
+
     public function storeArea(Request $request): RedirectResponse
     {
-        $data = $request->validate(['name' => ['required', 'string', 'max:60', 'unique:areas,name'], 'delivery' => ['boolean'], 'location' => $this->outletRules()['location']]);
-        $area = Area::create(['name' => $data['name'], 'is_delivery_area' => (bool) ($data['delivery'] ?? false), ...self::coordinates($data['location'] ?? null)]);
+        $data = $request->validate(['name' => ['required', 'string', 'max:60', 'unique:areas,name'], 'delivery' => ['boolean']]);
+        $area = Area::create(['name' => $data['name'], 'is_delivery_area' => (bool) ($data['delivery'] ?? false), ...self::areaCircle($request)]);
         ActivityLogger::log('master.area', 'area', $area->id, ['action' => 'create', 'name' => $area->name], $request->user());
 
         return back()->with('status', "Area {$area->name} ditambahkan.");

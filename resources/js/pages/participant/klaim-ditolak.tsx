@@ -2,6 +2,7 @@ import { CapStrip } from '@/features/participant/components/cap-strip';
 import { OutlineButton, PrimaryButton } from '@/features/participant/components/ui';
 import type { CapMark } from '@/features/participant/rewards';
 import ParticipantLayout from '@/layouts/participant-layout';
+import { participantUrl } from '@/lib/paths';
 import { CircleX, MessageSquare } from 'lucide-react';
 
 function Row({ label, value }: { label: string; value: string }) {
@@ -83,8 +84,8 @@ export default function KlaimDitolak({
                 </div>
 
                 <div className="mt-6 space-y-3 md:mx-auto md:w-full md:max-w-[520px]">
-                    <PrimaryButton href="/participant" className="h-14 text-[16px] font-extrabold">
-                        Kembali ke papan
+                    <PrimaryButton href={participantUrl()} className="h-14 text-[16px] font-extrabold">
+                        Kembali ke beranda
                     </PrimaryButton>
                     {adminLink && (
                         <a
@@ -96,7 +97,7 @@ export default function KlaimDitolak({
                             <MessageSquare className="size-5" /> Hubungi admin jika perlu bantuan
                         </a>
                     )}
-                    {!adminLink && <OutlineButton href="/participant/hadiah">Kembali ke Hadiahku</OutlineButton>}
+                    {!adminLink && <OutlineButton href={participantUrl('/hadiah')}>Kembali ke Benefitku</OutlineButton>}
                 </div>
             </div>
         </ParticipantLayout>

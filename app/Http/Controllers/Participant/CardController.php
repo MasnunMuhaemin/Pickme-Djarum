@@ -35,7 +35,7 @@ class CardController extends Controller
             'mysteryAt' => 5,
             // Mystery gift yang sudah terbentuk; kartu menampilkan "Siap diklaim" sampai dibuka.
             'mystery' => $participant ? RewardController::mysteryReward($participant) : null,
-            'outlets' => Outlet::where('status', 'active')->count(),
+            'outlets' => Outlet::where('status', 'active')->whereNull('archived_at')->count(),
             'leaderboard' => [
                 'total' => $this->top($total, $participant),
                 'weekly' => $this->top($weekly, $participant),

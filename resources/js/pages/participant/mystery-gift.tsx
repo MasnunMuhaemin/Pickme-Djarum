@@ -2,6 +2,7 @@ import { LimePage } from '@/features/participant/components/lime-page';
 import { PrizeReveal } from '@/features/participant/components/prize-reveal';
 import { OutlineButton, PrimaryButton } from '@/features/participant/components/ui';
 import { mysteryOpenedKey, type Reward } from '@/features/participant/rewards';
+import { participantUrl } from '@/lib/paths';
 import { useState } from 'react';
 
 function Row({ label, value }: { label: string; value: string }) {
@@ -24,7 +25,7 @@ export default function MysteryGift({ reward }: { reward: Reward }) {
     // Bungkus gratis tidak punya nilai Rupiah: kartu tetap bersusun nama, teks besar lime, lalu keterangan (desain).
     const isFreePack = reward.kind === 'mystery';
     const cardTitle = title;
-    const bigText = reward.value ?? (isFreePack ? '1 bungkus' : null);
+    const bigText = reward.value ?? (isFreePack ? '1 produk' : null);
 
     const gurita = (
         <img
@@ -38,7 +39,7 @@ export default function MysteryGift({ reward }: { reward: Reward }) {
     return (
         <LimePage
             title={opened ? 'Mystery gift terbuka!' : 'Klaim mystery gift'}
-            back="/participant/kartu"
+            back={participantUrl('/kartu')}
             nav="hadiah"
             decoration={gurita}
             // Sebelum dibuka: tombol menempel di bawah. Setelah terbuka (desain): tombol tepat di bawah rincian.
@@ -52,7 +53,7 @@ export default function MysteryGift({ reward }: { reward: Reward }) {
                         >
                             Klaim sekarang
                         </button>
-                        <OutlineButton href="/participant/kartu">Nanti saja</OutlineButton>
+                        <OutlineButton href={participantUrl('/kartu')}>Nanti saja</OutlineButton>
                     </div>
                 )
             }
@@ -90,8 +91,8 @@ export default function MysteryGift({ reward }: { reward: Reward }) {
 
             {opened && (
                 <div className="mt-4 space-y-3">
-                    <PrimaryButton href="/participant/hadiah" className="bg-lime h-14 text-[16px] font-extrabold text-[#0b0b0b]">
-                        Lihat Hadiahku
+                    <PrimaryButton href={participantUrl('/hadiah')} className="bg-lime h-14 text-[16px] font-extrabold text-[#0b0b0b]">
+                        Lihat Benefitku
                     </PrimaryButton>
                 </div>
             )}

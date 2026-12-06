@@ -3,6 +3,7 @@ import { RewardImage } from '@/features/participant/components/voucher-art';
 import { type Reward, rewardToneClass } from '@/features/participant/rewards';
 import ParticipantLayout from '@/layouts/participant-layout';
 import { useCaps } from '@/lib/participant';
+import { participantUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 
 type GiftData = {
@@ -24,14 +25,13 @@ function Row({ label, value }: { label: string; value: string }) {
     );
 }
 
-/** Detail hadiah barang (merchandise, limited edition, bungkus gratis mystery gift): status dan alamat pengiriman. */
+/** Detail benefit barang (merchandise, limited edition, bungkus gratis mystery gift): status dan warung tempat mengambil. */
 export default function HadiahBarang({ gift, reward }: { gift: GiftData; reward: Reward }) {
     const caps = useCaps();
     const isFreePack = reward.kind === 'mystery';
-    const needsAddress = reward.status === 'pending_address' && !isFreePack;
 
     return (
-        <ParticipantLayout title="Detail hadiah" nav="hadiah">
+        <ParticipantLayout title="Detail benefit" nav="hadiah">
             <div className="lime-hero relative px-5 pt-4 pb-14 md:px-8 md:pt-6">
                 <img
                     src="/images/gurita.webp"
@@ -57,7 +57,7 @@ export default function HadiahBarang({ gift, reward }: { gift: GiftData; reward:
                         <span className="bg-cream absolute -top-[9px] -right-2 size-4 rounded-full" aria-hidden />
 
                         <div className="flex items-center justify-between gap-2">
-                            <p className="text-[15px] font-extrabold tracking-tight">Status hadiah</p>
+                            <p className="text-[15px] font-extrabold tracking-tight">Status benefit</p>
                             <span
                                 className={cn(
                                     'shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold whitespace-nowrap',
@@ -69,28 +69,24 @@ export default function HadiahBarang({ gift, reward }: { gift: GiftData; reward:
                         </div>
 
                         <div className="divide-ink/8 mt-3 divide-y text-[12px] md:text-[13px]">
-                            {!isFreePack && <Row label="Area" value={gift.area ?? 'Belum diisi'} />}
-                            {!isFreePack && <Row label="Alamat" value={gift.address ?? 'Belum diisi'} />}
+                            {/* Alamat hanya ada di data lama (sebelum barang diambil di warung). */}
+                            {gift.area && <Row label="Area" value={gift.area} />}
+                            {gift.address && <Row label="Alamat" value={gift.address} />}
                             {gift.note && <Row label="Catatan" value={gift.note} />}
                             {gift.claim_code && <Row label="Kode klaim" value={gift.claim_code} />}
-                            {gift.outlet && <Row label="Titik" value={gift.outlet} />}
+                            {gift.outlet && <Row label="Warung" value={gift.outlet} />}
                             {gift.received_at && <Row label="Didapat" value={gift.received_at} />}
                         </div>
                     </div>
 
                     <p className="text-ink-soft mt-4 text-[11px] leading-relaxed sm:text-[12px]">
                         {isFreePack
-                            ? 'Admin akan menghubungi kamu lewat WhatsApp untuk penyerahan bungkus gratis.'
-                            : 'Hadiah diantar ke alamat di atas. Admin akan menghubungi lewat WhatsApp bila perlu. Pastikan nomormu aktif.'}
+                            ? 'Admin akan menghubungi kamu lewat WhatsApp untuk penyerahan produk gratis.'
+                            : 'Ambil benefit ini di warung tempat kamu klaim. Tunjukkan halaman ini ke penjaga warung.'}
                     </p>
 
-                    {needsAddress && (
-                        <PrimaryButton href={`/participant/alamat/${gift.id}`} className="mt-4 h-11 text-[13px] font-extrabold sm:h-12 sm:text-sm">
-                            Isi alamat
-                        </PrimaryButton>
-                    )}
-                    <PrimaryButton href="/participant/hadiah" className="mt-4 h-11 text-[13px] font-extrabold sm:h-12 sm:text-sm">
-                        Kembali ke Hadiahku
+                    <PrimaryButton href={participantUrl('/hadiah')} className="mt-4 h-11 text-[13px] font-extrabold sm:h-12 sm:text-sm">
+                        Kembali ke Benefitku
                     </PrimaryButton>
                 </div>
             </div>

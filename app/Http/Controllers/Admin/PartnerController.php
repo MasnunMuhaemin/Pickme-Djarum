@@ -9,12 +9,14 @@ use App\Models\Partner;
 use App\Models\PartnerPayout;
 use App\Models\Voucher;
 use App\Support\ActivityLogger;
+use App\Support\ExportGuard;
 use App\Support\GeoPoint;
 use App\Support\Mask;
 use App\Support\Pin;
 use Carbon\CarbonInterface;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -79,6 +81,7 @@ class PartnerController extends Controller
                 'proof_url' => $payout?->proof_path ? route('admin.mitra.bukti-bayar', $payout) : null,
                 'correction' => $payout?->correction_reason,
                 'wa' => Mask::waLink($selected->whatsapp, "Halo {$selected->name}, ini admin PICKME soal rekap penukaran voucher minggu lalu."),
+                'history' => $this->weeklyHistory($selected),
             ];
         }
 
@@ -92,6 +95,34 @@ class PartnerController extends Controller
         ]);
     }
 
+    /**
+     * Riwayat mitra per minggu sejak penukaran pertama: jumlah, nominal, dan status bayar. Angka rekap yang sudah
+     * tersimpan (dan mungkin dikoreksi) dipakai bila ada, selain itu dihitung dari voucher yang ditukar.
+     *
+     * @return list<array{week: string, label: string, count: int, value: int, status: string, paid_at: ?string}>
+     */
+    private function weeklyHistory(Partner $partner): array
+    {
+        $byWeek = Voucher::where('partner_id', $partner->id)->whereNotNull('redeemed_at')->get()
+            ->groupBy(fn (Voucher $v) => $v->redeemed_at->copy()->startOfWeek(CarbonInterface::MONDAY)->toDateString());
+        $payouts = PartnerPayout::where('partner_id', $partner->id)->get()->keyBy(fn (PartnerPayout $p) => $p->week_start->toDateString());
+
+        return $byWeek->keys()->merge($payouts->keys())->unique()->sortDesc()->values()->map(function (string $week) use ($byWeek, $payouts) {
+            $vouchers = $byWeek[$week] ?? collect();
+            $payout = $payouts[$week] ?? null;
+            $start = Carbon::parse($week);
+
+            return [
+                'week' => $week,
+                'label' => $start->format('d/m').' - '.$start->copy()->addDays(6)->format('d/m/Y'),
+                'count' => $payout?->redeemed_count ?? $vouchers->count(),
+                'value' => $payout?->total_value ?? $vouchers->sum(fn (Voucher $v) => $v->amount()),
+                'status' => $payout?->status === 'dibayar' ? 'dibayar' : 'menunggu_bayar',
+                'paid_at' => $payout?->paid_at?->format('d/m/Y'),
+            ];
+        })->all();
+    }
+
     /** Ekspor CSV rekap minggu lalu. */
     public function export(Request $request): StreamedResponse
     {
@@ -99,6 +130,7 @@ class PartnerController extends Controller
         $week = $request->query('minggu') === 'ini' ? $thisWeek : $thisWeek->copy()->subWeek();
         $until = $week->copy()->addWeek();
         $payouts = PartnerPayout::whereDate('week_start', $week)->get()->keyBy('partner_id');
+        ExportGuard::authorizeAndLog($request, 'pembayaran');
         ActivityLogger::log('payout.exported', 'partner', null, ['week' => $week->toDateString()], $request->user());
 
         return response()->streamDownload(function () use ($week, $until, $payouts) {
@@ -114,6 +146,21 @@ class PartnerController extends Controller
                 fputcsv($out, [$p->name, self::TYPES[$p->type] ?? $p->type, $week->toDateString(), $count, $payout?->total_value ?? $value,
                     $payout?->status === 'dibayar' ? 'Dibayar' : 'Menunggu bayar', $payout?->paid_at?->toDateString()]);
             }
+            fputcsv($out, []);
+            fputcsv($out, ['DETAIL TRANSAKSI']);
+            fputcsv($out, ['Mitra ID', 'Mitra', 'Kode voucher', 'Kode klaim', 'Peserta', 'Warung', 'Waktu tukar', 'Nominal', 'Foto bukti']);
+            Voucher::with(['partner', 'claim.participant', 'claim.outlet'])
+                ->whereNotNull('partner_id')->whereNotNull('redeemed_at')
+                ->where('redeemed_at', '>=', $week)->where('redeemed_at', '<', $until)
+                ->orderBy('redeemed_at')->chunk(500, function ($vouchers) use ($out) {
+                    foreach ($vouchers as $v) {
+                        fputcsv($out, [
+                            $v->partner_id, $v->partner?->name, $v->code, $v->claim?->claim_code,
+                            $v->claim?->participant?->name, $v->claim?->outlet?->code,
+                            $v->redeemed_at?->format('Y-m-d H:i'), $v->amount(), $v->proof_path ? 'Ada' : 'Tidak ada',
+                        ]);
+                    }
+                });
             fclose($out);
         }, 'rekap-mitra-'.$week->toDateString().'.csv', ['Content-Type' => 'text/csv']);
     }
@@ -154,7 +201,8 @@ class PartnerController extends Controller
 
         $pin = Pin::generate();
         $partner = Partner::create([...$data, 'pin_hash' => Hash::make($pin), 'status' => 'active']);
-        ActivityLogger::log('partner.created', 'partner', $partner->id, ['name' => $partner->name], $request->user());
+        $adopted = $partner->adoptOutletVouchers();
+        ActivityLogger::log('partner.created', 'partner', $partner->id, ['name' => $partner->name, 'vouchers_adopted' => $adopted], $request->user());
 
         return back()->with('status', "Mitra {$partner->name} ditambahkan.")->with('partner_pin', $this->pinFlash($partner, $pin));
     }

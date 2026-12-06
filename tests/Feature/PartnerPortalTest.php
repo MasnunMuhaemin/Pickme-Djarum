@@ -53,6 +53,34 @@ class PartnerPortalTest extends TestCase
         ]);
     }
 
+    public function test_outlet_voucher_issued_before_outlet_account_can_still_be_redeemed(): void
+    {
+        $outlet = Outlet::first();
+        $orphan = $this->voucher($this->kopi, 'KGRORPHAN1');
+        $orphan->voucherType->update(['partner_id' => null]);
+        $orphan->update(['partner_id' => null]);
+        // Pulsa/kuota tanpa mitra di warung yang sama tidak boleh ikut diserahkan ke akun warung.
+        $kuota = $this->voucher($this->kopi, 'KGRKUOTA01', 'pending_data', 'kuota');
+        $kuota->update(['partner_id' => null]);
+
+        // Akun warung dibuat admin belakangan: voucher warung lama langsung diserahkan ke akun ini.
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $this->post('/admin/mitra', ['name' => 'Bu Imas', 'type' => 'outlet', 'outlet_id' => $outlet->id, 'whatsapp' => '081211112222'])->assertRedirect();
+        $account = Partner::where('outlet_id', $outlet->id)->where('type', 'outlet')->firstOrFail();
+        $this->assertSame($account->id, $orphan->fresh()->partner_id);
+        $this->assertNull($kuota->fresh()->partner_id);
+
+        // Lapis kedua: voucher tanpa mitra yang muncul belakangan tetap bisa dicek dan ditukar di akun warung tempat klaim.
+        $late = $this->voucher($this->kopi, 'KGRORPHAN2');
+        $late->update(['partner_id' => null]);
+        $account->update(['pin_hash' => Hash::make('1357')]);
+        $this->login('1357');
+        $this->post('/mitra/cek', ['code' => 'KGRORPHAN2'])->assertRedirect('/mitra/kode/KGRORPHAN2');
+        $this->post('/mitra/kode/KGRORPHAN2/tukar');
+        $this->assertSame('redeemed', $late->fresh()->status);
+        $this->assertSame($account->id, $late->fresh()->partner_id);
+    }
+
     private function login(string $pin = '2580')
     {
         return $this->post('/mitra/masuk', ['pin' => $pin]);
@@ -134,6 +162,26 @@ class PartnerPortalTest extends TestCase
         $week = now()->startOfWeek()->toDateString();
         $this->get("/mitra/rekap/{$week}")->assertInertia(fn ($page) => $page->where('week.photos', 1)->where('rows.0.has_photo', true));
         $this->get('/mitra/bukti/KGRPHOTO1')->assertOk();
+
+        // Bukti tukar mitra tampil di riwayat klaim halaman detail peserta (CMS) dan bisa dibuka admin.
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $this->get("/admin/pengguna/peserta/{$voucher->claim->participant_id}")->assertInertia(fn ($page) => $page
+            ->where('history', fn ($rows) => collect($rows)->contains(fn ($r) => $r['voucher_code'] === 'KGRPHOTO1'
+                && $r['partner'] === 'Kopi Groei' && $r['redeemed_at'] !== null
+                && $r['proof_url'] === route('admin.mitra.bukti-tukar', $voucher))));
+        $this->get(route('admin.mitra.bukti-tukar', $voucher))->assertOk();
+        $this->get('/admin/semua-klaim?q=KGRPHOTO1')->assertInertia(fn ($page) => $page
+            ->where('claims.data.0.voucher_code', 'KGRPHOTO1')
+            ->where('claims.data.0.proof_url', route('admin.mitra.bukti-tukar', $voucher)));
+
+        // Halaman detail klaim berdiri sendiri, dengan foto bukti tukar dari mitra.
+        $this->get("/admin/semua-klaim/{$voucher->claim_id}")->assertInertia(fn ($page) => $page
+            ->component('admin/klaim-detail')
+            ->where('claim.voucher_code', 'KGRPHOTO1')
+            ->where('claim.partner', 'Kopi Groei')
+            ->where('claim.proof_url', route('admin.mitra.bukti-tukar', $voucher))
+            ->where('statusLabel', 'Disetujui'));
+        $this->get('/admin/semua-klaim/999999')->assertNotFound();
     }
 
     public function test_recap_lists_every_week_since_partner_started_with_month(): void
@@ -178,6 +226,16 @@ class PartnerPortalTest extends TestCase
 
         $this->post("/admin/pemenuhan/topup/{$wrong->id}/nomor-salah");
         $this->assertSame('rejected', $wrong->fresh()->status);
+
+        // Keduanya keluar dari antrean tapi tetap tercatat di Riwayat tab Top up, dengan aksi adminnya.
+        $this->get('/admin/pemenuhan?tab=topup')->assertInertia(fn ($page) => $page->where('rows.topup', [])->where('counts.topup', 0));
+        $this->get('/admin/pemenuhan?tab=topup&lihat=riwayat')->assertInertia(fn ($page) => $page
+            // Termasuk top up yang diselesaikan mitra kuota di awal test.
+            ->where('historyCounts.topup', 3)
+            ->where('rows.topup', fn ($rows) => collect($rows)->firstWhere('id', $done->id)['processed']['action'] === 'Menandai sudah di-top up'
+                && collect($rows)->firstWhere('id', $wrong->id)['processed']['action'] === 'Menandai nomor tidak bisa diisi'
+                && collect($rows)->firstWhere('id', $done->id)['label'] === 'Sudah di-top up'
+                && collect($rows)->contains(fn ($r) => str_starts_with($r['processed']['by'] ?? '', 'Mitra '))));
         $this->assertSame(1, $wrong->fresh()->failed_attempts);
 
         // Setelah batas salah: Perlu bantuan, admin isi nomor yang benar lalu kembali ke antrean.

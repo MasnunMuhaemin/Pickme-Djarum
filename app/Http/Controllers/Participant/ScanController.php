@@ -39,7 +39,7 @@ class ScanController extends Controller
     public function resolve(Request $request): RedirectResponse
     {
         $code = self::outletCodeFrom((string) $request->input('code'));
-        $outlet = Outlet::where('code', $code)->where('status', 'active')->first();
+        $outlet = Outlet::where('code', $code)->where('status', 'active')->whereNull('archived_at')->first();
 
         if (! $outlet) {
             Reject::create([
@@ -49,7 +49,7 @@ class ScanController extends Controller
             ]);
 
             // Popup di halaman scan, bukan halaman terpisah. Alamat dituju langsung supaya popup pasti tampil.
-            return to_route('participant.scan')->withErrors(['qr' => 'QR ini belum terdaftar. Coba papan lain atau minta bantuan admin warung.']);
+            return to_route('participant.scan')->withErrors(['qr' => 'QR ini belum terdaftar. Coba warung lain atau minta bantuan admin warung.']);
         }
 
         $request->session()->put(['claim_outlet' => $outlet->code, 'outlet_scanned' => $outlet->code]);

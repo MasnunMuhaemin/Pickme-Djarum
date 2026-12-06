@@ -1,6 +1,7 @@
 import { lastMenuHref } from '@/features/participant/components/bottom-nav';
 import { LimePage } from '@/features/participant/components/lime-page';
 import { Sheet } from '@/features/participant/components/ui';
+import { participantUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import type { Map as LeafletMap } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -33,7 +34,7 @@ export default function Peta({ outlets, partners, campus }: { outlets: Outlet[];
     const [filter, setFilter] = useState<Filter>('semua');
     const [picked, setPicked] = useState<Picked>(null);
     // Chevron kembali ke menu utama terakhir (mis. Hadiahku), bukan ke halaman detail seperti voucher.
-    const [backTo, setBackTo] = useState('/participant');
+    const [backTo, setBackTo] = useState(participantUrl());
     useEffect(() => setBackTo(lastMenuHref()), []);
 
     useEffect(() => {
@@ -93,13 +94,13 @@ export default function Peta({ outlets, partners, campus }: { outlets: Outlet[];
     return (
         <LimePage title="Peta" back={backTo} backExact nav="peta" hideBottomNav panelClassName="p-0 md:p-0 [&>div]:flex [&>div]:flex-col">
             <div className="relative isolate min-h-[420px] flex-1 overflow-hidden rounded-t-[2rem] md:rounded-[2rem]">
-                <div ref={el} className="absolute inset-0 z-0" aria-label="Peta papan warung dan mitra voucher" />
+                <div ref={el} className="absolute inset-0 z-0" aria-label="Peta warung PICK(ME) dan mitra voucher" />
 
                 <div className="absolute top-4 right-4 left-4 z-[1000] flex gap-2 overflow-x-auto [scrollbar-width:none]">
                     {(
                         [
                             ['semua', 'Semua'],
-                            ['warung', 'Papan warung'],
+                            ['warung', 'Warung PICK(ME)'],
                             ['mitra', 'Mitra voucher'],
                         ] as const
                     ).map(([key, label]) => (
@@ -131,7 +132,7 @@ export default function Peta({ outlets, partners, campus }: { outlets: Outlet[];
                 <div className="absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 z-[1000] rounded-2xl bg-white px-4 py-3 shadow-[0_2px_8px_rgba(0,0,0,0.12)]">
                     <p className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] font-bold">
                         <span className="flex items-center gap-1.5">
-                            <span className="bg-lime size-3 rounded-full" /> Papan warung
+                            <span className="bg-lime size-3 rounded-full" /> Warung PICK(ME)
                         </span>
                         <span className="flex items-center gap-1.5">
                             <span className="size-3 rounded-sm bg-[#0b0b0b]" /> Mitra voucher
@@ -153,14 +154,14 @@ export default function Peta({ outlets, partners, campus }: { outlets: Outlet[];
                     <div>
                         <div className="flex items-center justify-between gap-2">
                             <span className="text-lime rounded-full bg-[#0b0b0b] px-3 py-1 text-[11px] font-extrabold tracking-wide uppercase">
-                                Papan warung
+                                Warung PICK(ME)
                             </span>
                             <span className="bg-lime rounded-full px-3 py-1 text-[11px] font-extrabold">{picked.item.code}</span>
                         </div>
                         <h2 className="mt-3 text-[24px] leading-tight font-extrabold text-[#0b0b0b]">{picked.item.name}</h2>
                         {picked.item.area && <p className="text-ink-soft mt-1 text-[14px]">{picked.item.area}</p>}
                         <p className="mt-4 text-[14px] font-extrabold">
-                            Sisa {picked.item.left} dari {picked.item.total} hadiah
+                            Sisa {picked.item.left} dari {picked.item.total} benefit
                         </p>
                         <span className="mt-2 block h-2.5 overflow-hidden rounded-full bg-[#e3dcb0]">
                             <span

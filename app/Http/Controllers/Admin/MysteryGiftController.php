@@ -13,6 +13,7 @@ use App\Models\Voucher;
 use App\Support\ActivityLogger;
 use App\Support\Mask;
 use App\Support\RewardPresenter;
+use App\Support\WaTemplates;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -58,7 +59,7 @@ class MysteryGiftController extends Controller
             ...collect($r)->except(['participant', 'at'])->all(),
             'at' => $r['at']?->format('d/m H:i'),
             'name' => $r['participant']?->name ?? '-',
-            'whatsapp' => $r['participant']?->whatsapp,
+            'whatsapp' => Mask::forAdmin($r['participant']?->whatsapp),
             'wa' => Mask::waLink($r['participant']?->whatsapp, 'Halo '.($r['participant']?->name ?? '').', ini admin PICKME soal mystery gift kamu.'),
         ]);
         $prizes = MysteryPrize::with('partner')->orderBy('id')->get();
@@ -126,7 +127,7 @@ class MysteryGiftController extends Controller
         $prize = MysteryPrize::create($this->validatedPrize($request));
         ActivityLogger::log('mystery.prize_created', 'settings', null, ['name' => $prize->name, 'stock' => $prize->stock], $request->user());
 
-        return back()->with('status', "Hadiah {$prize->name} ditambahkan.");
+        return back()->with('status', "Benefit {$prize->name} ditambahkan.");
     }
 
     public function updatePrize(Request $request, MysteryPrize $prize): RedirectResponse
@@ -138,7 +139,7 @@ class MysteryGiftController extends Controller
         $prize->update($data);
         ActivityLogger::log('mystery.prize_updated', 'settings', null, ['name' => $prize->name, 'stock' => $prize->stock], $request->user());
 
-        return back()->with('status', "Hadiah {$prize->name} diperbarui.");
+        return back()->with('status', "Benefit {$prize->name} diperbarui.");
     }
 
     public function togglePrize(Request $request, MysteryPrize $prize): RedirectResponse
@@ -147,6 +148,21 @@ class MysteryGiftController extends Controller
         ActivityLogger::log('mystery.prize_toggled', 'settings', null, ['name' => $prize->name, 'active' => $prize->active], $request->user());
 
         return back();
+    }
+
+    /** Hapus hadiah mystery. Referensi di voucher/gift otomatis menjadi null (nullOnDelete). */
+    public function destroyPrize(Request $request, MysteryPrize $prize): RedirectResponse
+    {
+        abort_unless($request->user()->canManage(), 403);
+        // Hadiah yang sudah diberikan menentukan cara pemenuhan voucher peserta (mis. top up); menghapusnya memutus antrean.
+        if ($prize->given > 0 || Voucher::where('mystery_prize_id', $prize->id)->exists() || Gift::where('mystery_prize_id', $prize->id)->exists()) {
+            return back()->withErrors(['prize' => "Benefit {$prize->name} sudah pernah diberikan. Nonaktifkan saja supaya riwayat peserta tetap utuh."]);
+        }
+        $name = $prize->name;
+        $prize->delete();
+        ActivityLogger::log('mystery.prize_deleted', 'settings', null, ['name' => $name], $request->user());
+
+        return back()->with('status', "Benefit {$name} dihapus.");
     }
 
     /** Voucher digital: admin mengisi kode, peserta menerima lewat WhatsApp. */
@@ -158,7 +174,7 @@ class MysteryGiftController extends Controller
         ActivityLogger::log('mystery.code_sent', 'voucher', $voucher->id, [], $request->user());
 
         $participant = $voucher->claim?->participant;
-        $wa = Mask::waLink($participant?->whatsapp, "Halo {$participant?->name}, ini kode mystery gift {$voucher->mysteryPrize?->name} kamu: {$voucher->reference}");
+        $wa = Mask::waLink($participant?->whatsapp, WaTemplates::render('mystery_code', ['nama' => $participant?->name, 'hadiah' => $voucher->mysteryPrize?->name, 'kode' => $voucher->reference]));
 
         return back()->with('status', 'Kode tersimpan. Kirim ke peserta lewat WhatsApp.')->with('mystery_wa', $wa);
     }
@@ -180,7 +196,7 @@ class MysteryGiftController extends Controller
         $gift->update(['status' => 'done', 'completed_at' => now()]);
         ActivityLogger::log('mystery.pack_done', 'gift', $gift->id, [], $request->user());
 
-        return back()->with('status', 'Hadiah ditandai sudah diambil.');
+        return back()->with('status', 'Benefit ditandai sudah diambil.');
     }
 
     /** Siapa yang bisa dapat: semua peserta, atau hanya akun di daftar izin. */
@@ -223,7 +239,7 @@ class MysteryGiftController extends Controller
             'value' => ['nullable', 'integer', 'min:0', 'max:10000000'],
             'stock' => ['required', 'integer', 'min:0', 'max:100000'],
         ], [
-            'name.required' => 'Isi nama hadiah.',
+            'name.required' => 'Isi nama benefit.',
             'partner_id.required' => 'Pilih mitra tempat voucher ditukar.',
             'stock.required' => 'Isi stok.',
         ]) + ['value' => (int) $request->input('value', 0)];

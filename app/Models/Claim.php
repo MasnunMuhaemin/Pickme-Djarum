@@ -36,6 +36,12 @@ class Claim extends Model
         return $this->hasOne(ClaimPhoto::class);
     }
 
+    /** QR bungkus rokok yang dipakai untuk klaim ini. */
+    public function packCode(): HasOne
+    {
+        return $this->hasOne(PackCode::class);
+    }
+
     /** Voucher hasil klaim ini sendiri (bukan dari mystery gift). */
     public function voucher(): HasOne
     {

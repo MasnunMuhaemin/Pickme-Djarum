@@ -1,63 +1,63 @@
 import { useNavDrag } from '@/hooks/use-nav-drag';
 import { useSlidingIndicator } from '@/hooks/use-sliding-indicator';
 import { useCaps } from '@/lib/participant';
+import { participantUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Link, router, usePage } from '@inertiajs/react';
 import { CreditCard, Gift, House, LogIn, Map as MapIcon, ScanLine, UserRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 const items = [
-    { key: 'beranda', label: 'Beranda', href: '/participant', icon: House },
-    { key: 'hadiah', label: 'Hadiahku', href: '/participant/hadiah', icon: Gift },
-    { key: 'scan', label: 'Scan', href: '/participant/scan', icon: ScanLine },
-    { key: 'peta', label: 'Peta', href: '/participant/peta', icon: MapIcon },
-    { key: 'kartu', label: 'Leaderboard', href: '/participant/kartu', icon: CreditCard },
-    { key: 'profil', label: 'Profil', href: '/participant/profil', icon: UserRound },
+    { key: 'beranda', label: 'Beranda', href: participantUrl(), icon: House },
+    { key: 'hadiah', label: 'Benefitku', href: participantUrl('/hadiah'), icon: Gift },
+    { key: 'scan', label: 'Scan', href: participantUrl('/scan'), icon: ScanLine },
+    { key: 'peta', label: 'Peta', href: participantUrl('/peta'), icon: MapIcon },
+    { key: 'kartu', label: 'Leaderboard', href: participantUrl('/kartu'), icon: CreditCard },
+    { key: 'profil', label: 'Profil', href: participantUrl('/profil'), icon: UserRound },
 ];
 
-const loginItem = { key: 'masuk', label: 'Masuk', href: '/participant/masuk', icon: LogIn };
+const loginItem = { key: 'masuk', label: 'Masuk', href: participantUrl('/masuk'), icon: LogIn };
 
 function activeKey(url: string): string {
     const path = url.split('?')[0];
     if (
-        path === '/participant' ||
-        path === '/participant/' ||
-        path.startsWith('/participant/slot') ||
-        path.startsWith('/participant/foto') ||
-        path.startsWith('/participant/daftar') ||
-        path.startsWith('/participant/persetujuan')
+        path === participantUrl() ||
+        path === participantUrl('/') ||
+        path.startsWith(participantUrl('/slot')) ||
+        path.startsWith(participantUrl('/foto')) ||
+        path.startsWith(participantUrl('/daftar')) ||
+        path.startsWith(participantUrl('/persetujuan'))
     ) {
         return 'beranda';
     }
-    if (path.startsWith('/participant/profil')) return 'profil';
-    if (path.startsWith('/participant/peta')) return 'peta';
-    if (path.startsWith('/participant/lupa-pin')) return 'profil';
-    if (path.startsWith('/participant/scan')) {
+    if (path.startsWith(participantUrl('/profil'))) return 'profil';
+    if (path.startsWith(participantUrl('/peta'))) return 'peta';
+    if (path.startsWith(participantUrl('/lupa-pin'))) return 'profil';
+    if (path.startsWith(participantUrl('/scan'))) {
         return 'scan';
     }
-    if (path.startsWith('/participant/kartu')) {
+    if (path.startsWith(participantUrl('/kartu'))) {
         return 'kartu';
     }
     if (
-        path.startsWith('/participant/hadiah') ||
+        path.startsWith(participantUrl('/hadiah')) ||
         // Mystery gift adalah hadiah (detailnya dibuka dari Hadiahku), bukan bagian Leaderboard.
-        path.startsWith('/participant/mystery-gift') ||
-        path.startsWith('/participant/voucher') ||
-        path.startsWith('/participant/nomor-tujuan') ||
-        path.startsWith('/participant/alamat') ||
-        path.startsWith('/participant/klaim') ||
-        path.startsWith('/participant/terima-kasih')
+        path.startsWith(participantUrl('/mystery-gift')) ||
+        path.startsWith(participantUrl('/voucher')) ||
+        path.startsWith(participantUrl('/nomor-tujuan')) ||
+        path.startsWith(participantUrl('/klaim')) ||
+        path.startsWith(participantUrl('/terima-kasih'))
     ) {
         return 'hadiah';
     }
-    if (path.startsWith('/participant/masuk')) return 'masuk';
+    if (path.startsWith(participantUrl('/masuk'))) return 'masuk';
 
     return 'beranda';
 }
 
 function useIsScanPage(): boolean {
     const { url } = usePage();
-    return url.split('?')[0] === '/participant/scan';
+    return url.split('?')[0] === participantUrl('/scan');
 }
 
 function useIsLoggedIn(): boolean {
@@ -83,7 +83,7 @@ export function rememberMenu(path: string) {
 
 /** Menu utama terakhir yang dibuka peserta; Beranda bila belum ada. */
 export function lastMenuHref(): string {
-    return (typeof window !== 'undefined' && window.sessionStorage.getItem(LAST_MENU_KEY)) || '/participant';
+    return (typeof window !== 'undefined' && window.sessionStorage.getItem(LAST_MENU_KEY)) || participantUrl();
 }
 
 function useActiveNav(): string {
@@ -113,8 +113,8 @@ export function DesktopNav() {
                 'text-cream sticky top-0 z-30 hidden h-16 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#0b0b0b] px-4 md:flex lg:gap-6 lg:px-8',
             )}
         >
-            <Link href="/participant" className="flex shrink-0 items-center" aria-label="Papan Pick(me)">
-                <img src="/images/logo.webp" alt="Papan Pick(me)" className="h-10 w-auto" />
+            <Link href={participantUrl()} className="flex shrink-0 items-center" aria-label="PICK(ME)">
+                <img src="/images/logo-pickme.webp" alt="PICK(ME)" className="h-10 w-auto" />
             </Link>
 
             <nav className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -150,7 +150,7 @@ export function DesktopNav() {
                     </>
                 ) : (
                     <Link
-                        href="/participant/masuk"
+                        href={participantUrl('/masuk')}
                         className="bg-lime text-ink inline-flex h-10 items-center justify-center rounded-full px-5 text-[12px] font-extrabold"
                     >
                         Masuk
@@ -163,7 +163,7 @@ export function DesktopNav() {
 
 /** Label pendek di navbar HP supaya pil yang melebar tetap muat di HP kecil. */
 // Label pendek supaya muat di kolom tetap (HP 360 px).
-const NAV_LABELS: Record<string, string> = { beranda: 'Home', hadiah: 'Hadiah', kartu: 'Peringkat' };
+const NAV_LABELS: Record<string, string> = { beranda: 'Home', hadiah: 'Benefit', kartu: 'Peringkat' };
 
 /** Lama pil meluncur sebelum membuka halaman tanpa navbar (kamera), supaya geraknya sempat terlihat. */
 const SLIDE_BEFORE_LEAVE_MS = 260;

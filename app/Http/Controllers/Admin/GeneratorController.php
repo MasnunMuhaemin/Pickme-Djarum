@@ -7,6 +7,7 @@ use App\Models\Board;
 use App\Models\Outlet;
 use App\Models\Setting;
 use App\Models\Slot;
+use App\Models\VoucherType;
 use App\Services\SlotPrizeService;
 use App\Support\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
@@ -42,7 +43,7 @@ class GeneratorController extends Controller
                 'voucher' => $b->slots->whereNotIn('prize_type', ['merch', 'limited'])->count(),
             ])->all();
         }
-        $outlets = Outlet::orderBy('code')->get();
+        $outlets = Outlet::whereNull('archived_at')->orderBy('code')->get();
         $slotCount = Slot::count();
         $uniqueCodes = Slot::distinct()->count('code');
 
@@ -60,8 +61,12 @@ class GeneratorController extends Controller
             ],
             'preview' => $locked ? [] : $this->preview($plan, $outlets->first()?->code ?? 'W01'),
             'result' => ['slots' => $slotCount, 'unique' => $uniqueCodes, 'duplicates' => $slotCount - $uniqueCodes],
-            'emptyBoards' => Board::whereDoesntHave('slots')->with('outlet')->get()->map(fn (Board $b) => $b->outlet?->code)->filter()->values(),
+            'emptyBoards' => Board::whereDoesntHave('slots')->whereHas('outlet', fn ($q) => $q->whereNull('archived_at'))->with('outlet')->get()->map(fn (Board $b) => $b->outlet?->code)->filter()->values(),
             'sampleCodes' => Slot::inRandomOrder()->limit(3)->pluck('code'),
+            'pendingTypes' => $locked ? $this->pendingTypes() : [],
+            'freeSlots' => $locked ? $this->prizes->freeSlots()->count() : 0,
+            // Untuk "Pindahkan kotak antarjenis": jumlah kotak di papan dan yang masih bisa dipindah per jenis.
+            'moveTypes' => $locked ? $this->moveTypes() : [],
         ]);
     }
 
@@ -81,7 +86,7 @@ class GeneratorController extends Controller
             return $created;
         });
 
-        return back()->with('status', "Generator selesai: {$created} hadiah dan kode unik dibuat. Generator terkunci.");
+        return back()->with('status', "Generator selesai: {$created} kotak dan kode unik dibuat. Generator terkunci.");
     }
 
     /** Setelah terkunci: isi papan warung baru dari sisa stok. */
@@ -93,7 +98,79 @@ class GeneratorController extends Controller
         $created = $this->prizes->fillEmptyBoards();
         ActivityLogger::log('generator.fill', 'settings', null, ['slots' => $created], $request->user());
 
-        return back()->with('status', $created ? "{$created} hadiah dibuat untuk papan baru." : 'Tidak ada papan kosong.');
+        return back()->with('status', $created ? "{$created} kotak diisi untuk board baru." : 'Tidak ada papan kosong.');
+    }
+
+    /** Setelah terkunci: bagikan jenis voucher yang baru ditambah/diubah ke kotak papan yang belum dipakai. */
+    public function distribute(Request $request): RedirectResponse
+    {
+        if (! $this->locked()) {
+            return back()->withErrors(['confirm' => 'Jalankan generator dulu; semua jenis voucher ikut saat generator jalan.']);
+        }
+        $result = $this->prizes->rebalance();
+        ActivityLogger::log('generator.distribute', 'settings', null, $result, $request->user());
+        if ($result['slots'] === 0) {
+            return back()->withErrors(['confirm' => 'Tidak ada kotak yang bisa dibagikan: semua kotak sudah dipasang/diklaim, atau tiap jenis tinggal satu di board-nya.']);
+        }
+
+        // Isi kotak berubah: voucher yang dicetak untuk papan ini harus dicetak ulang sebelum dipasang.
+        $reduced = collect($result['reduced'])->map(fn ($n, $name) => "{$name} −{$n}")->implode(', ');
+
+        return back()->with('status', "{$result['slots']} kotak berganti jenis voucher."
+            .($reduced ? " Jumlah jenis lain dikurangi: {$reduced}." : '')
+            .' Export dan cetak ulang kode untuk board: '.implode(', ', $result['outlets']).'.');
+    }
+
+    /** Pindahkan kotak satu jenis voucher ke jenis lain (mis. Warnet ke Rental PS); kode kotak tidak berubah. */
+    public function move(Request $request): RedirectResponse
+    {
+        if (! $this->locked()) {
+            return back()->withErrors(['move' => 'Jalankan generator dulu; sebelum itu cukup ubah jumlah di Master data.']);
+        }
+        // Tujuan: jenis voucher lain, atau 'merch' untuk merchandise.
+        $toMerch = $request->input('to') === 'merch';
+        $data = $request->validate([
+            'from' => ['required', 'integer', 'exists:voucher_types,id'],
+            'to' => $toMerch ? ['required'] : ['required', 'integer', 'exists:voucher_types,id', 'different:from'],
+            'count' => ['nullable', 'integer', 'min:1'],
+        ], ['to.different' => 'Pilih jenis tujuan yang berbeda.', 'to.required' => 'Pilih tujuannya.']);
+        $from = VoucherType::findOrFail($data['from']);
+        $to = $toMerch ? null : VoucherType::findOrFail($data['to']);
+        $toName = $to?->name ?? 'Merchandise';
+        $result = $this->prizes->moveSlots($from, $to, $data['count'] ?? null);
+        ActivityLogger::log('generator.move', 'settings', null, ['from' => $from->name, 'to' => $toName, ...$result], $request->user());
+        if ($result['moved'] === 0) {
+            return back()->withErrors(['move' => "Tidak ada kotak {$from->name} yang bisa dipindah (semua sudah dipakai, dipilih klaim, atau terpasang)."]);
+        }
+        $from->refresh();
+        $toCount = $to ? $to->fresh()->quantity : Slot::where('prize_type', 'merch')->count();
+        $skipped = $result['skipped'] ? " {$result['skipped']} kotak tidak dipindah (sudah dipakai, dipilih klaim, terpasang, atau di luar jumlah)." : '';
+
+        return back()->with('status', "{$result['moved']} kotak {$from->name} dipindah ke {$toName}. Jumlah sekarang: {$from->name} {$from->quantity}, {$toName} {$toCount}.{$skipped} Board yang berubah: ".implode(', ', $result['outlets']).'.');
+    }
+
+    private function moveTypes(): array
+    {
+        $onBoard = $this->prizes->onBoard();
+        $movable = $this->prizes->freeSlots()->whereNotNull('voucher_type_id')->selectRaw('voucher_type_id, count(*) as n')->groupBy('voucher_type_id')->pluck('n', 'voucher_type_id');
+
+        return VoucherType::with('partner')->orderBy('name')->get()->map(fn (VoucherType $t) => [
+            'id' => $t->id,
+            'name' => $t->name.($t->partner?->name ? " · {$t->partner->name}" : ($t->partner_label ? " · {$t->partner_label}" : '')),
+            'quantity' => $t->quantity,
+            'on_board' => (int) ($onBoard[$t->id] ?? 0),
+            'movable' => (int) ($movable[$t->id] ?? 0),
+        ])->all();
+    }
+
+    /** Jenis voucher yang kotaknya di papan masih kurang dari jumlah di master data. */
+    private function pendingTypes(): array
+    {
+        $onBoard = $this->prizes->onBoard();
+
+        return VoucherType::orderBy('id')->get()
+            ->map(fn (VoucherType $t) => ['id' => $t->id, 'name' => $t->name, 'quantity' => $t->quantity, 'on_board' => $onBoard[$t->id] ?? 0])
+            ->filter(fn ($t) => $t['on_board'] < $t['quantity'])->values()->all();
     }
 
     /** Terkunci bila pernah dijalankan, atau bila papan sudah berisi sebelum ada generator (data lama). */

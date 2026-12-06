@@ -7,6 +7,7 @@ use App\Models\Claim;
 use App\Models\Outlet;
 use App\Support\ActivityLogger;
 use App\Support\ClaimFlags;
+use App\Support\Mask;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -81,8 +82,9 @@ class PhotoQueueController extends Controller
             'date' => $claim->submitted_at?->translatedFormat('d M Y'),
             'photo_url' => $claim->photo ? route('admin.antrean-foto.foto', $claim) : null,
             'participant' => $participant?->name ?? '-',
-            // Nomor lengkap untuk admin; disamarkan di layar sampai admin menekan ikon mata.
-            'whatsapp' => $participant?->whatsapp,
+            'participant_id' => $claim->participant_id,
+            // Nomor lengkap untuk super admin dan operator; tersamar untuk viewer.
+            'whatsapp' => Mask::forAdmin($participant?->whatsapp),
             'history' => ($approved === 0 ? 'Klaim pertama' : "{$approved} klaim disetujui").' · '.($participant?->caps ?? 0).' cap',
             'flags' => ClaimFlags::labels($claim->flags()),
             'slot' => $claim->slot?->position,

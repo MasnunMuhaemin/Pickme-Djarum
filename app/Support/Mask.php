@@ -16,11 +16,18 @@ class Mask
         return substr($number, 0, 4).'••••'.substr($number, -4);
     }
 
+    /** Nomor WA peserta di panel admin: lengkap untuk super admin dan operator, tersamar untuk viewer. */
+    public static function forAdmin(?string $number): ?string
+    {
+        return auth()->user()?->canViewFullWhatsapp() === false ? self::whatsapp($number) : $number;
+    }
+
     /** Nomor untuk tautan wa.me (format internasional tanpa +): 0812... menjadi 62812... */
     public static function waLink(?string $number, string $text = ''): ?string
     {
         $digits = preg_replace('/\D/', '', (string) $number);
-        if (! $digits) {
+        // Tautan berisi nomor lengkap: admin viewer tidak menerimanya.
+        if (! $digits || auth()->user()?->canViewFullWhatsapp() === false) {
             return null;
         }
         $intl = str_starts_with($digits, '0') ? '62'.substr($digits, 1) : $digits;

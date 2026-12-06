@@ -7,6 +7,7 @@ use App\Models\Outlet;
 use App\Models\Setting;
 use App\Models\Slot;
 use App\Models\VoucherType;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -90,7 +91,7 @@ class SlotPrizeService
     {
         // Setelah generator jalan, pakai papan dan slot yang benar-benar ada sebagai sumber angka.
         $filled = Slot::exists();
-        $boards = $filled ? Board::whereHas('slots')->count() : Board::count();
+        $boards = $filled ? Board::whereHas('slots')->count() : Board::whereHas('outlet', fn ($q) => $q->whereNull('archived_at'))->count();
         $types = VoucherType::all();
         $voucher = (int) $types->sum('quantity');
         $limited = (int) Setting::get('stock_limited', $filled ? Slot::where('prize_type', 'limited')->count() : $boards * 4);
@@ -133,7 +134,8 @@ class SlotPrizeService
     public function fillEmptyBoards(): int
     {
         return DB::transaction(function () {
-            $boards = Board::whereDoesntHave('slots')->orderBy('id')->lockForUpdate()->get();
+            // Warung terarsip tidak diberi papan baru.
+            $boards = Board::whereDoesntHave('slots')->whereHas('outlet', fn ($q) => $q->whereNull('archived_at'))->orderBy('id')->lockForUpdate()->get();
             if ($boards->isEmpty()) {
                 return 0;
             }
@@ -165,6 +167,10 @@ class SlotPrizeService
                     $created++;
                 }
             }
+
+            // Papan yang tetap kosong (stok habis) tidak boleh tampil Aktif. Tidak mengaktifkan otomatis: jeda admin dihormati.
+            Outlet::where('status', 'active')->whereHas('board', fn ($q) => $q->whereDoesntHave('slots'))
+                ->update(['status' => 'paused']);
 
             return $created;
         });
@@ -246,6 +252,147 @@ class SlotPrizeService
         $allowed = $ids->intersect($chosen);
 
         return $allowed->isNotEmpty() ? $allowed : $ids;
+    }
+
+    /**
+     * Jumlah kotak di papan per jenis voucher (id => jumlah), untuk menunjukkan jenis yang sudah/belum masuk papan.
+     *
+     * @return Collection<int, int>
+     */
+    public function onBoard()
+    {
+        return Slot::whereNotNull('voucher_type_id')->selectRaw('voucher_type_id, count(*) as n')
+            ->groupBy('voucher_type_id')->pluck('n', 'voucher_type_id')->map(fn ($n) => (int) $n);
+    }
+
+    /**
+     * Masukkan jenis voucher yang kotaknya di papan kurang dari jumlahnya (mis. jenis baru setelah generator jalan).
+     * Papan tetap 25 kotak: jenis baru dibagi merata ke semua papan, dan di tiap papan kotaknya diambil dari jenis yang
+     * ada lebih dari satu di papan itu, sehingga tidak ada jenis yang hilang dari papan mana pun. Jenis yang kotaknya
+     * diambil dikurangi jumlahnya di master data (kecuali kotak lebih). Hanya kotak yang belum dipasang dan belum
+     * diklaim; kode kotak tetap.
+     *
+     * @return array{slots: int, outlets: list<string>, reduced: array<string, int>}
+     */
+    public function rebalance(): array
+    {
+        return DB::transaction(function () {
+            $free = $this->freeSlots()->with('board.outlet')->lockForUpdate()->get()->shuffle();
+            $types = VoucherType::orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $total = $this->onBoard()->all();
+            // Isi tiap papan per jenis (semua kotak, termasuk yang terpasang/diklaim) untuk menjaga tiap jenis tetap ada.
+            $perBoard = [];
+            foreach (Slot::whereNotNull('voucher_type_id')->get(['board_id', 'voucher_type_id']) as $slot) {
+                $perBoard[$slot->board_id][$slot->voucher_type_id] = ($perBoard[$slot->board_id][$slot->voucher_type_id] ?? 0) + 1;
+            }
+            $allowed = [];
+            $reduced = [];
+            $changed = collect();
+
+            // Jenis yang paling kurang (mis. jenis baru, 0 kotak) didahulukan.
+            $order = $types->sortBy(fn (VoucherType $t) => $t->quantity ? ($total[$t->id] ?? 0) / $t->quantity : 1);
+            foreach ($order as $type) {
+                $prize = self::PRIZE_BY_FULFILLMENT[$type->fulfillment] ?? 'voucher';
+                while (($total[$type->id] ?? 0) < $type->quantity) {
+                    $candidates = $free->filter(function (Slot $slot) use ($type, $prize, $perBoard, &$allowed) {
+                        $from = $slot->voucher_type_id;
+                        if ($from === $type->id || ($from && ($perBoard[$slot->board_id][$from] ?? 0) <= 1)) {
+                            return false;
+                        }
+                        $outletId = $slot->board?->outlet_id;
+
+                        return ($allowed["{$prize}:{$outletId}"] ??= $this->allowedIds($prize, $outletId))->contains($type->id);
+                    });
+                    // Merata: papan yang paling sedikit berisi jenis ini dulu; di papan itu, jenis yang paling banyak kotaknya.
+                    $donor = $candidates->sortBy(fn (Slot $slot) => [
+                        $perBoard[$slot->board_id][$type->id] ?? 0,
+                        -($slot->voucher_type_id ? $perBoard[$slot->board_id][$slot->voucher_type_id] : PHP_INT_MAX),
+                    ])->first();
+                    if (! $donor) {
+                        break;
+                    }
+                    $from = $donor->voucher_type_id;
+                    if ($from) {
+                        // Kotak lebih (di papan melebihi jumlah) dipakai tanpa mengurangi jumlah jenis itu.
+                        if (($total[$from] ?? 0) <= $types[$from]->quantity) {
+                            $types[$from]->quantity--;
+                            $reduced[$types[$from]->name] = ($reduced[$types[$from]->name] ?? 0) + 1;
+                        }
+                        $total[$from]--;
+                        $perBoard[$donor->board_id][$from]--;
+                    }
+                    $donor->update(['voucher_type_id' => $type->id, 'prize_type' => $prize]);
+                    $total[$type->id] = ($total[$type->id] ?? 0) + 1;
+                    $perBoard[$donor->board_id][$type->id] = ($perBoard[$donor->board_id][$type->id] ?? 0) + 1;
+                    $changed->push($donor);
+                }
+            }
+            foreach ($types as $t) {
+                if ($t->isDirty('quantity')) {
+                    $t->save();
+                }
+            }
+
+            return [
+                'slots' => $changed->unique('id')->count(),
+                'outlets' => $changed->map(fn (Slot $s) => $s->board?->outlet?->code)->filter()->unique()->sort()->values()->all(),
+                'reduced' => $reduced,
+            ];
+        });
+    }
+
+    /**
+     * Pindahkan kotak satu jenis voucher ke jenis lain (mis. semua Warnet menjadi Rental PS) setelah generator jalan.
+     * Hanya kotak yang belum dipakai, belum dipilih klaim, dan belum terpasang; kode kotak tetap. Jumlah kedua jenis di
+     * master data ikut disesuaikan. Warung yang memilih jenis voucher sendiri dan tidak memilih jenis tujuan dilewati.
+     * Tujuan null = merchandise: kotak menjadi merchandise tanpa kode voucher (sama seperti kotak merchandise dari
+     * generator) dan stok merchandise di Isi papan ikut bertambah.
+     *
+     * @return array{moved: int, skipped: int, outlets: list<string>}
+     */
+    public function moveSlots(VoucherType $from, ?VoucherType $to, ?int $limit = null): array
+    {
+        return DB::transaction(function () use ($from, $to, $limit) {
+            $prize = $to ? (self::PRIZE_BY_FULFILLMENT[$to->fulfillment] ?? 'voucher') : 'merch';
+            $total = Slot::where('voucher_type_id', $from->id)->count();
+            $allowed = [];
+            $slots = $this->freeSlots()->where('voucher_type_id', $from->id)->with('board.outlet')->orderBy('id')->lockForUpdate()->get()
+                ->filter(function (Slot $slot) use ($to, $prize, &$allowed) {
+                    if (! $to) {
+                        return true;
+                    }
+                    $outletId = $slot->board?->outlet_id;
+
+                    return ($allowed["{$prize}:{$outletId}"] ??= $this->allowedIds($prize, $outletId))->contains($to->id);
+                })
+                ->when($limit !== null, fn ($c) => $c->take($limit));
+
+            Slot::whereKey($slots->modelKeys())->update($to
+                ? ['voucher_type_id' => $to->id, 'prize_type' => $prize]
+                : ['voucher_type_id' => null, 'prize_type' => 'merch', 'voucher_code' => null]);
+            $moved = $slots->count();
+            VoucherType::whereKey($from->id)->update(['quantity' => max(0, $from->quantity - $moved)]);
+            if ($to) {
+                VoucherType::whereKey($to->id)->update(['quantity' => $to->quantity + $moved]);
+            } else {
+                // Isi papan mengikuti jumlah merchandise yang ada di papan.
+                Setting::put('stock_merch', Slot::where('prize_type', 'merch')->count());
+            }
+
+            return [
+                'moved' => $moved,
+                'skipped' => $total - $moved,
+                'outlets' => $slots->map(fn (Slot $s) => $s->board?->outlet?->code)->filter()->unique()->sort()->values()->all(),
+            ];
+        });
+    }
+
+    /** Kotak voucher/token/bensin yang boleh dibagikan ulang: kosong, belum dipilih klaim, dan belum dipasang di papan. */
+    public function freeSlots()
+    {
+        return Slot::where('status', 'empty')->whereNull('installed_at')
+            ->whereIn('prize_type', ['voucher', 'token', 'bensin'])
+            ->whereNotIn('id', DB::table('claims')->whereNotNull('slot_id')->select('slot_id'));
     }
 
     /** Isi slot lama yang belum punya jenis voucher. Mengembalikan jumlah slot yang diisi. */

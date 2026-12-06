@@ -29,7 +29,7 @@ class OutletQrController extends Controller
         if (! Outlet::where('code', $code)->exists()) {
             Reject::create(['reason' => 'unknown_qr', 'metadata' => ['code' => $code], 'occurred_at' => now()]);
 
-            return to_route('participant.scan')->withErrors(['qr' => 'QR ini belum terdaftar. Coba papan lain atau minta bantuan admin warung.']);
+            return to_route('participant.scan')->withErrors(['qr' => 'QR ini belum terdaftar. Coba warung lain atau minta bantuan admin warung.']);
         }
 
         $request->session()->put(['claim_outlet' => $code, 'outlet_scanned' => $code]);

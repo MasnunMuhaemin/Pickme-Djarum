@@ -1,5 +1,6 @@
-import { SelectInput } from '@/features/admin/ui';
+import { ExportButton, SelectInput } from '@/features/admin/ui';
 import AdminLayout from '@/layouts/admin-layout';
+import { adminUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Link } from '@inertiajs/react';
 import type { Map as LeafletMap } from 'leaflet';
@@ -22,14 +23,9 @@ type Outlet = {
     lng: number | null;
 };
 type Partner = { id: number; name: string; lat: number | null; lng: number | null; maps: string | null };
-type ParticipantPoint = { lat: number; lng: number; area: string | null; band: string | null; source: 'gps' | 'area' | 'band' };
-type Area = { id: number; name: string; outlets: number; lat: number | null; lng: number | null };
+type Area = { id: number; name: string; outlets: number; participants: number; lat: number | null; lng: number | null; radius: number | null };
 type Campus = { name: string; short: string; lat: number; lng: number };
-type Band = { key: string; label: string };
-type Counts = Record<string, number>;
 
-/** Warna pita dari dekat ke jauh (desain). */
-const BAND_COLOR: Record<string, string> = { lt5: '#4d6b17', '5_10': '#8fc31f', '10_20': '#d9ef84', gt20: '#d8c48a' };
 const PIN = 'grid place-items-center border-2 border-white font-extrabold shadow-[0_2px_6px_rgba(0,0,0,0.3)]';
 
 function distanceMeters(aLat: number, aLng: number, bLat: number, bLng: number): number {
@@ -47,58 +43,27 @@ function distanceLabel(meters: number): string {
 function Card({ eyebrow, children, className }: { eyebrow: string; children: React.ReactNode; className?: string }) {
     return (
         <section className={cn('rounded-3xl bg-white p-5', className)}>
-            <p className="text-ink/50 text-[11px] font-extrabold tracking-widest uppercase">{eyebrow}</p>
+            <p className="text-ink text-[11px] font-extrabold tracking-widest uppercase">{eyebrow}</p>
             <div className="mt-2">{children}</div>
         </section>
     );
 }
 
-function BandRows({ bands, counts, total }: { bands: Band[]; counts: Counts; total: number }) {
-    return (
-        <ul className="space-y-3">
-            {bands.map((b) => {
-                const n = counts[b.key] ?? 0;
-                const pct = total ? (n / total) * 100 : 0;
-                return (
-                    <li key={b.key}>
-                        <div className="flex items-center justify-between gap-2 text-[13px]">
-                            <span className="flex items-center gap-2 font-bold">
-                                <span className="size-2.5 rounded-full" style={{ background: BAND_COLOR[b.key] }} />
-                                {b.label}
-                            </span>
-                            <span className="font-extrabold tabular-nums">
-                                {n} · {pct.toFixed(1).replace('.', ',')}%
-                            </span>
-                        </div>
-                        <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-[#f1ecd4]">
-                            <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: BAND_COLOR[b.key] }} />
-                        </span>
-                    </li>
-                );
-            })}
-        </ul>
-    );
-}
-
-/** CMS Peta (desain): tab Titik dan mitra, dan tab Sebaran peserta (pita waktu tempuh kos ke kampus). */
+/** CMS Peta (desain): tab Titik dan mitra, dan tab Sebaran peserta (lingkaran per area kos dengan jumlah pesertanya). */
 export default function Peta({
     outlets,
     partners,
-    participantPoints,
     areas,
     campus,
-    bands,
-    bandsByArea,
-    bandsByOutlet,
+    withoutArea,
+    participantsByOutlet,
 }: {
     outlets: Outlet[];
     partners: Partner[];
-    participantPoints: ParticipantPoint[];
     areas: Area[];
     campus: Campus;
-    bands: Band[];
-    bandsByArea: Record<string, Counts>;
-    bandsByOutlet: Record<string, Counts>;
+    withoutArea: number;
+    participantsByOutlet: Record<string, number>;
 }) {
     const [tab, setTab] = useState<'titik' | 'sebaran'>('titik');
     // Filter: semua, hanya warung, hanya mitra, atau satu area (warung area itu dan peserta area itu).
@@ -111,8 +76,12 @@ export default function Peta({
 
     const areaId = filter.startsWith('area-') ? Number(filter.slice(5)) : null;
     const shownOutlets = useMemo(
-        () => outlets.filter((o) => o.lat !== null && !['mitra', 'kos'].includes(filter) && (areaId === null || o.area_id === areaId)),
-        [outlets, filter, areaId],
+        // Tab Sebaran hanya lingkaran area, supaya label jumlah peserta tidak tertutup pin warung.
+        () =>
+            tab === 'sebaran'
+                ? []
+                : outlets.filter((o) => o.lat !== null && !['mitra', 'kos'].includes(filter) && (areaId === null || o.area_id === areaId)),
+        [outlets, tab, filter, areaId],
     );
     const shownPartners = useMemo(
         () => (tab === 'titik' && (filter === 'semua' || filter === 'mitra') ? partners.filter((p) => p.lat !== null) : []),
@@ -124,18 +93,14 @@ export default function Peta({
         [areas, tab, filter, areaId],
     );
 
-    const bandTotals = useMemo(() => {
-        const sum: Counts = {};
-        Object.entries(bandsByArea).forEach(([id, counts]) => {
-            if (areaId !== null && Number(id) !== areaId) return;
-            Object.entries(counts).forEach(([k, n]) => (sum[k] = (sum[k] ?? 0) + n));
-        });
-        return sum;
-    }, [bandsByArea, areaId]);
-    const filledTotal = bands.reduce((a, b) => a + (bandTotals[b.key] ?? 0), 0);
-    const bandLabel = useMemo(() => Object.fromEntries(bands.map((b) => [b.key, b.label])), [bands]);
-    const outletBands = picked ? (bandsByOutlet[picked.id] ?? {}) : {};
-    const outletTotal = bands.reduce((a, b) => a + (outletBands[b.key] ?? 0), 0);
+    // Lingkaran area kos di tab Sebaran: butuh titik tengah; radius dari master area.
+    const circleAreas = useMemo(
+        () => (tab === 'sebaran' ? areas.filter((a) => a.lat !== null && a.lng !== null && (areaId === null || a.id === areaId)) : []),
+        [areas, tab, areaId],
+    );
+    const participantTotal = areas.reduce((n, a) => n + a.participants, 0) + withoutArea;
+    const areasByCount = useMemo(() => [...areas].sort((a, b) => b.participants - a.participants), [areas]);
+    const outletParticipants = picked ? (participantsByOutlet[picked.id] ?? 0) : 0;
     const pickedAreas = useMemo(() => (picked ? areas.filter((a) => picked.area_ids.includes(a.id)) : []), [areas, picked]);
     // shortcut: mitra "umum" tidak punya area/outlet_id, jadi dipilih menurut jarak terdekat. Ganti bila ada relasi eksplisit.
     const nearbyPartners = useMemo(() => {
@@ -149,6 +114,7 @@ export default function Peta({
 
     useEffect(() => {
         let layer: { remove: () => void } | null = null;
+        let stopLabels: (() => void) | null = null;
         let cancelled = false;
         import('leaflet').then((L) => {
             if (cancelled || !el.current) return;
@@ -168,26 +134,45 @@ export default function Peta({
                     iconAnchor: [size / 2, size + 8],
                 });
             const group = L.featureGroup();
-            if (tab === 'sebaran') {
-                participantPoints.forEach((p) => {
-                    L.marker([p.lat, p.lng], { icon: pinIcon('', 'bg-[#8fc31f]', 14), keyboard: false })
-                        .bindTooltip(
-                            `Peserta · ${p.source === 'gps' ? 'GPS' : p.source === 'area' ? 'Perkiraan area' : 'Perkiraan pita'}<br>${p.area ?? '-'} · ${
-                                p.band ? (bandLabel[p.band] ?? p.band) : 'Belum mengisi'
-                            }`,
-                            {
-                                direction: 'top',
-                                offset: [0, -14],
-                                className: 'peta-label',
-                            },
-                        )
-                        .addTo(group);
+            circleAreas.forEach((a) => {
+                if (a.radius) {
+                    L.circle([a.lat!, a.lng!], { radius: a.radius, color: '#4d6b17', weight: 2, fillColor: '#8fc31f', fillOpacity: 0.25 }).addTo(
+                        group,
+                    );
+                }
+            });
+            // Label area: yang berdekatan di layar digabung jadi satu label bertingkat supaya tidak bertumpuk; dihitung ulang tiap zoom.
+            const labels = L.featureGroup().addTo(group);
+            const drawLabels = () => {
+                labels.clearLayers();
+                const clusters: { at: [number, number]; x: number; y: number; lines: string[] }[] = [];
+                circleAreas.forEach((a) => {
+                    const pt = map.current!.latLngToLayerPoint([a.lat!, a.lng!]);
+                    const line = `${a.name} · ${a.participants} peserta`;
+                    const near = clusters.find((c) => Math.abs(c.x - pt.x) < 150 && Math.abs(c.y - pt.y) < 24 + c.lines.length * 18);
+                    if (near) near.lines.push(line);
+                    else clusters.push({ at: [a.lat!, a.lng!], x: pt.x, y: pt.y, lines: [line] });
                 });
-            }
+                clusters.forEach((c) =>
+                    L.marker(c.at, {
+                        icon: L.divIcon({
+                            html: `<span class="inline-block -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-2xl border-2 border-[#4d6b17] bg-white px-2.5 py-1 text-[11px] leading-[1.5] font-extrabold text-[#0b0b0b] shadow">${c.lines.join('<br>')}</span>`,
+                            className: '',
+                            iconSize: [0, 0],
+                            iconAnchor: [0, 0],
+                        }),
+                        title: c.lines.join(', '),
+                        zIndexOffset: 500,
+                    }).addTo(labels),
+                );
+            };
+            drawLabels();
+            map.current.on('zoomend', drawLabels);
+            stopLabels = () => map.current?.off('zoomend', drawLabels);
             L.marker([campus.lat, campus.lng], {
                 icon: icon(`<span class="${PIN} size-10 rounded-full bg-[#f2b134] text-[13px] text-black">${campus.short}</span>`, 40),
             })
-                .bindTooltip(campus.name, { permanent: true, direction: 'bottom', offset: [0, 18], className: 'peta-label' })
+                .bindTooltip(campus.name, { permanent: tab === 'titik', direction: 'bottom', offset: [0, 18], className: 'peta-label' })
                 .addTo(group);
             shownOutlets.forEach((o) => {
                 const selected = o.id === pickedId;
@@ -200,7 +185,7 @@ export default function Peta({
                     title: `${o.code} · ${o.name}`,
                     zIndexOffset: selected ? 1000 : 0,
                 })
-                    .bindTooltip(`<b>${o.code} · ${o.name}</b><br>${o.area ?? '-'} · ${o.used}/${o.total} slot terpakai`, {
+                    .bindTooltip(`<b>${o.code} · ${o.name}</b><br>${o.area ?? '-'} · ${o.used}/${o.total} kotak terpakai`, {
                         direction: 'top',
                         offset: [0, -16],
                     })
@@ -238,9 +223,10 @@ export default function Peta({
         });
         return () => {
             cancelled = true;
+            stopLabels?.();
             layer?.remove();
         };
-    }, [tab, filter, pickedId, campus, shownOutlets, shownPartners, shownAreas, participantPoints, bandLabel]);
+    }, [tab, filter, pickedId, campus, shownOutlets, shownPartners, shownAreas, circleAreas]);
 
     useEffect(() => () => void map.current?.remove(), []);
 
@@ -253,7 +239,9 @@ export default function Peta({
                   { key: 'mitra', label: `Mitra ${partners.filter((p) => p.lat !== null).length}` },
               ]
             : []),
-        ...areas.filter((a) => a.outlets > 0).map((a) => ({ key: `area-${a.id}`, label: `${a.name} ${a.outlets}` })),
+        ...areas
+            .filter((a) => (tab === 'sebaran' ? a.participants > 0 : a.outlets > 0))
+            .map((a) => ({ key: `area-${a.id}`, label: `${a.name} ${tab === 'sebaran' ? a.participants : a.outlets}` })),
     ];
     const mapsLink = picked?.lat != null ? `https://www.google.com/maps/search/?api=1&query=${picked.lat},${picked.lng}` : null;
 
@@ -262,7 +250,7 @@ export default function Peta({
             active="peta"
             title="Peta"
             subtitle={
-                tab === 'titik' ? `Sebaran ${outlets.length} warung dan mitra program.` : 'Sebaran peserta menurut perjalanan dari kos ke kampus.'
+                tab === 'titik' ? `Sebaran ${outlets.length} warung dan mitra program.` : 'Sebaran peserta menurut area kos yang dipilih saat daftar.'
             }
         >
             <div className="-mt-2 mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -290,7 +278,7 @@ export default function Peta({
                     {tab === 'titik' ? (
                         <>
                             <Link
-                                href="/admin/master-data/warung"
+                                href={adminUrl('/master-data/warung')}
                                 className="bg-lime flex h-10 items-center rounded-full px-5 text-[13px] font-extrabold"
                             >
                                 Atur koordinat
@@ -307,12 +295,11 @@ export default function Peta({
                             )}
                         </>
                     ) : (
-                        <a
-                            href="/admin/peta/ekspor"
-                            className="flex h-10 items-center rounded-full border-2 border-[#0b0b0b] px-5 text-[13px] font-extrabold"
-                        >
-                            Ekspor CSV agregat
-                        </a>
+                        <ExportButton
+                            href={adminUrl('/peta/ekspor')}
+                            label="Export CSV agregat"
+                            note="Jumlah peserta per area dan per warung (bukan data per peserta). Tidak mengikuti filter peta."
+                        />
                     )}
                 </div>
             </div>
@@ -338,7 +325,7 @@ export default function Peta({
                     <div ref={el} className="absolute inset-0 z-0" aria-label="Peta warung, mitra, dan sebaran peserta" />
                     {tab === 'sebaran' && (
                         <span className="absolute top-4 left-4 z-[1000] rounded-full bg-white px-4 py-2 text-[12px] font-bold shadow">
-                            Pita waktu tempuh dari kampus, bukan jarak pasti
+                            Lingkaran per area kos dan jumlah pesertanya; tanpa nama dan nomor
                         </span>
                     )}
                     <div className="absolute top-4 right-4 z-[1000] flex flex-col overflow-hidden rounded-2xl bg-white shadow">
@@ -356,12 +343,14 @@ export default function Peta({
                         </button>
                     </div>
                     <p className="absolute bottom-4 left-4 z-[1000] flex gap-4 rounded-2xl bg-white px-4 py-2.5 text-[13px] font-bold shadow">
-                        <span className="flex items-center gap-1.5">
-                            <span className="bg-lime size-3 rounded-sm" /> Warung
-                        </span>
+                        {tab === 'titik' && (
+                            <span className="flex items-center gap-1.5">
+                                <span className="bg-lime size-3 rounded-sm" /> Warung
+                            </span>
+                        )}
                         {tab === 'sebaran' && (
                             <span className="flex items-center gap-1.5">
-                                <span className="size-3 rounded-sm border-2 border-white bg-[#8fc31f]" /> Peserta
+                                <span className="size-3 rounded-full border-2 border-[#4d6b17] bg-[#8fc31f]/40" /> Area kos
                             </span>
                         )}
                         {tab === 'titik' && (
@@ -388,9 +377,9 @@ export default function Peta({
                                     <>
                                         <span className="bg-lime inline-block rounded-full px-3 py-1 text-[12px] font-extrabold">{picked.code}</span>
                                         <h2 className="mt-2 text-[22px] leading-tight font-extrabold text-[#0b0b0b]">{picked.name}</h2>
-                                        <p className="text-ink/55 text-[13px]">{picked.area ?? '-'}</p>
+                                        <p className="text-ink text-[13px]">{picked.area ?? '-'}</p>
                                         <div className="mt-4 flex justify-between text-[13px]">
-                                            <span className="text-ink/60">Slot terpakai</span>
+                                            <span className="text-ink">Kotak terpakai</span>
                                             <span className="font-extrabold">
                                                 {picked.used}/{picked.total}
                                             </span>
@@ -412,21 +401,21 @@ export default function Peta({
                                         {picked.lat === null && <p className="mt-2 text-[12px] text-[#b07a12]">Titik peta warung ini belum diisi.</p>}
                                         <div className="mt-4 grid grid-cols-2 gap-2">
                                             <Link
-                                                href="/admin/master-data/warung"
+                                                href={adminUrl('/master-data/warung')}
                                                 className="bg-lime flex h-10 items-center justify-center rounded-full text-[13px] font-extrabold"
                                             >
                                                 Detail warung
                                             </Link>
                                             <Link
-                                                href={`/admin/papan/${picked.code}`}
+                                                href={adminUrl(`/papan/${picked.code}`)}
                                                 className="flex h-10 items-center justify-center rounded-full border-2 border-[#0b0b0b] text-[13px] font-extrabold"
                                             >
-                                                Lihat papan
+                                                Lihat board
                                             </Link>
                                         </div>
                                     </>
                                 ) : (
-                                    <p className="text-ink/50 text-[13px]">Belum ada warung.</p>
+                                    <p className="text-ink text-[13px]">Belum ada warung.</p>
                                 )}
                             </Card>
                             <Card eyebrow="Area">
@@ -439,7 +428,7 @@ export default function Peta({
                                             <span className="font-extrabold tabular-nums">{a.outlets}</span>
                                         </li>
                                     ))}
-                                    {pickedAreas.length === 0 && <li className="text-ink/50">Warung ini belum punya area kos.</li>}
+                                    {pickedAreas.length === 0 && <li className="text-ink">Warung ini belum punya area kos.</li>}
                                 </ul>
                             </Card>
                             <Card eyebrow="Mitra di peta">
@@ -450,13 +439,13 @@ export default function Peta({
                                                 M
                                             </span>
                                             <span className="flex-1">{p.name}</span>
-                                            <span className="text-ink/45 text-[11px] font-semibold">{distanceLabel(p.distance)}</span>
+                                            <span className="text-ink text-[11px] font-semibold">{distanceLabel(p.distance)}</span>
                                         </li>
                                     ))}
-                                    {nearbyPartners.length === 0 && <li className="text-ink/50">Belum ada mitra dekat warung ini.</li>}
+                                    {nearbyPartners.length === 0 && <li className="text-ink">Belum ada mitra dekat warung ini.</li>}
                                 </ul>
                                 <Link
-                                    href="/admin/master-data/mitra"
+                                    href={adminUrl('/master-data/mitra')}
                                     className="mt-4 flex h-10 items-center justify-center rounded-full border-2 border-[#0b0b0b] text-[13px] font-extrabold"
                                 >
                                     Kelola mitra
@@ -466,59 +455,63 @@ export default function Peta({
                     ) : (
                         <>
                             <Card eyebrow="Sebaran peserta">
-                                <p className="text-[40px] leading-none font-extrabold text-[#0b0b0b]">{filledTotal}</p>
-                                <p className="text-ink/55 mt-1 mb-4 text-[13px]">
-                                    peserta mengisi perjalanan kos di form daftar
-                                    {bandTotals.none ? ` · ${bandTotals.none} belum mengisi` : ''}
-                                </p>
-                                <BandRows bands={bands} counts={bandTotals} total={filledTotal} />
+                                <p className="text-[40px] leading-none font-extrabold text-[#0b0b0b]">{participantTotal}</p>
+                                <p className="text-ink mt-1 mb-4 text-[13px]">peserta, menurut area kos saat daftar</p>
+                                <ul className="space-y-2 text-[13px]">
+                                    {areasByCount.map((a) => (
+                                        <li key={a.id} className="flex items-center justify-between gap-3">
+                                            <button
+                                                type="button"
+                                                onClick={() => setFilter(`area-${a.id}`)}
+                                                className="text-left font-bold hover:underline"
+                                            >
+                                                {a.name}
+                                                {a.lat === null ? <span className="ml-1 font-normal text-[#b07a12]">· titik belum diisi</span> : null}
+                                                {a.lat !== null && !a.radius ? (
+                                                    <span className="ml-1 font-normal text-[#b07a12]">· radius belum diisi</span>
+                                                ) : null}
+                                            </button>
+                                            <span className="font-extrabold tabular-nums">{a.participants}</span>
+                                        </li>
+                                    ))}
+                                    {withoutArea > 0 && (
+                                        <li className="flex items-center justify-between gap-3">
+                                            <span className="font-bold">Tanpa area</span>
+                                            <span className="font-extrabold tabular-nums">{withoutArea}</span>
+                                        </li>
+                                    )}
+                                </ul>
+                                <Link
+                                    href={adminUrl('/master-data/area')}
+                                    className="mt-4 flex h-10 items-center justify-center rounded-full border-2 border-[#0b0b0b] text-[13px] font-extrabold"
+                                >
+                                    Atur titik dan radius area
+                                </Link>
                             </Card>
-                            <Card eyebrow="Per titik warung">
+                            <Card eyebrow="Per warung">
                                 {picked ? (
                                     <>
                                         <span className="bg-lime inline-block rounded-full px-3 py-1 text-[12px] font-extrabold">{picked.code}</span>
                                         <h2 className="mt-2 text-[22px] leading-tight font-extrabold text-[#0b0b0b]">{picked.name}</h2>
-                                        <p className="text-ink/55 text-[13px]">
-                                            {picked.area ?? '-'} · {outletTotal} peserta klaim di titik ini
+                                        <p className="text-ink text-[13px]">
+                                            {picked.area ?? '-'} · {outletParticipants} peserta klaim berhasil di warung ini
                                         </p>
-                                        <span className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-[#f1ecd4]">
-                                            {bands.map((b) => (
-                                                <span
-                                                    key={b.key}
-                                                    style={{
-                                                        width: `${outletTotal ? ((outletBands[b.key] ?? 0) / outletTotal) * 100 : 0}%`,
-                                                        background: BAND_COLOR[b.key],
-                                                    }}
-                                                />
-                                            ))}
-                                        </span>
-                                        <ul className="mt-3 space-y-1.5 text-[13px]">
-                                            {bands.map((b) => (
-                                                <li key={b.key} className="flex items-center justify-between">
-                                                    <span className="flex items-center gap-2 font-bold">
-                                                        <span className="size-2.5 rounded-full" style={{ background: BAND_COLOR[b.key] }} />
-                                                        {b.label}
-                                                    </span>
-                                                    <span className="font-extrabold tabular-nums">{outletBands[b.key] ?? 0}</span>
-                                                </li>
-                                            ))}
-                                        </ul>
                                     </>
                                 ) : (
-                                    <p className="text-ink/50 text-[13px]">Belum ada warung.</p>
+                                    <p className="text-ink text-[13px]">Belum ada warung.</p>
                                 )}
                                 <SelectInput
                                     value={pickedId ? String(pickedId) : ''}
                                     onChange={(v) => setPickedId(Number(v))}
-                                    placeholder="Ganti titik"
-                                    options={outlets.map((o) => ({ value: String(o.id), label: `Ganti titik: ${o.code} · ${o.name}` }))}
+                                    placeholder="Ganti warung"
+                                    options={outlets.map((o) => ({ value: String(o.id), label: `Ganti warung: ${o.code} · ${o.name}` }))}
                                     className="mt-4"
                                 />
                             </Card>
                             <Card eyebrow="Cara membaca">
-                                <p className="text-ink/60 text-[13px] leading-relaxed">
-                                    Dari isian Perjalanan kos di form daftar. Pilihan tetap, tidak bisa diubah admin. Hanya angka per pita, tanpa
-                                    titik per peserta. Lokasi GPS kos (bila peserta mengizinkan) disimpan terpisah dan tidak ditampilkan di peta.
+                                <p className="text-ink text-[13px] leading-relaxed">
+                                    Setiap lingkaran adalah satu area kos: titik tengah dan besarnya (radius) diisi admin di Master data &gt; Area.
+                                    Angkanya jumlah peserta yang memilih area itu saat daftar. Lokasi HP peserta tidak dibaca.
                                 </p>
                             </Card>
                         </>

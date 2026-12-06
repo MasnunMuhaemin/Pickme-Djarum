@@ -60,6 +60,8 @@ class HomeController extends Controller
         $wa = $participant->whatsapp;
 
         return Inertia::render('participant/profil', [
+            // PIN tidak bisa diubah sendiri: peserta menghubungi admin lewat WhatsApp.
+            'adminWhatsapp' => config('participant.admin_whatsapp'),
             'me' => [
                 ...$this->summary($participant),
                 // Nomor disamarkan di layar; hanya empat digit terakhir yang tampil.
@@ -110,7 +112,7 @@ class HomeController extends Controller
 
     private function summary(Participant $participant): array
     {
-        $limit = (int) config('participant.daily_claim_limit');
+        $limit = Participant::dailyClaimLimit();
         $today = Participant::claimsTodayOf($participant->id);
 
         return [

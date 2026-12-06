@@ -49,7 +49,7 @@ function paintCover(canvas: HTMLCanvasElement, label: string) {
     ctx.fillText('?', w / 2, h * 0.6);
     ctx.fillStyle = '#ffffff';
     ctx.font = `800 ${Math.round(w * 0.062)}px Instrument Sans, sans-serif`;
-    ctx.fillText('Hadiahmu masih rahasia', w / 2, h * 0.82);
+    ctx.fillText('Benefitmu masih rahasia', w / 2, h * 0.82);
 }
 
 /** Bagian penutup yang sudah terhapus (0 sampai 1), dihitung dari sampel piksel transparan. */
@@ -67,7 +67,7 @@ function clearedRatio(canvas: HTMLCanvasElement) {
 }
 
 /**
- * Layar "Saatnya buka hadiah": kartu digosok (koin mengikuti jari, persen tergosok tampil). Setelah terbuka tampil
+ * Layar "Saatnya buka benefit": kartu digosok (koin mengikuti jari, persen tergosok tampil). Setelah terbuka tampil
  * "Selamat!" dengan konfeti penuh layar, lalu tombol ke hasil klaim.
  */
 export function PrizeReveal({ label, onDone }: { label: string; onDone: () => void }) {
@@ -124,12 +124,12 @@ export function PrizeReveal({ label, onDone }: { label: string; onDone: () => vo
     const status = done ? 'Selesai · 100%' : progress > 0 ? `Digosok ${progress}%` : 'Gosok kartu untuk membukanya';
 
     return (
-        <div className="bg-cream fixed inset-0 z-[90] overflow-y-auto" role="dialog" aria-modal aria-label="Buka hadiah">
+        <div className="bg-cream fixed inset-0 z-[90] overflow-y-auto" role="dialog" aria-modal aria-label="Buka benefit">
             <div className="mx-auto flex min-h-dvh w-full max-w-[430px] flex-col md:max-w-[560px]">
                 <header className="lime-hero px-5 pt-8 pb-10">
-                    <p className="text-ink/70 text-[10px] font-extrabold tracking-[0.2em] uppercase">Kartu hadiah</p>
+                    <p className="text-ink/70 text-[10px] font-extrabold tracking-[0.2em] uppercase">Kartu benefit</p>
                     <h1 className="mt-1 text-[28px] leading-none font-extrabold tracking-tight text-[#0b0b0b] md:text-[34px]">
-                        {done ? 'Selamat!' : 'Saatnya buka hadiah'}
+                        {done ? 'Selamat!' : 'Saatnya buka benefit'}
                     </h1>
                 </header>
 
@@ -232,14 +232,14 @@ export function PrizeReveal({ label, onDone }: { label: string; onDone: () => vo
                                     />
                                     <Check className="relative size-[45%] text-white" strokeWidth={3.5} />
                                 </span>
-                                <p className="text-ink text-[17px] font-extrabold">Hadiahmu terbuka!</p>
+                                <p className="text-ink text-[17px] font-extrabold">Benefitmu terbuka!</p>
                             </div>
                             {!coverGone && (
                                 <canvas
                                     ref={canvasRef}
                                     role="button"
                                     tabIndex={0}
-                                    aria-label="Kartu hadiah tertutup. Gosok kartu untuk membuka, atau tekan Enter."
+                                    aria-label="Kartu benefit tertutup. Gosok kartu untuk membuka, atau tekan Enter."
                                     // Gosok tidak bisa dengan keyboard; Enter atau Spasi membuka kartu.
                                     onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), finish())}
                                     className={cn(
@@ -302,7 +302,7 @@ export function PrizeReveal({ label, onDone }: { label: string; onDone: () => vo
                                 onClick={onDone}
                                 className="bg-lime text-ink h-12 w-full rounded-full text-[14px] font-extrabold shadow-md"
                             >
-                                Lihat hadiahku
+                                Lihat benefitku
                             </button>
                         )}
                     </div>

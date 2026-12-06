@@ -1,5 +1,6 @@
 import { NoticeSheet } from '@/features/participant/components/ui';
 import { useCameraCapture } from '@/hooks/use-camera-capture';
+import { mitraUrl } from '@/lib/paths';
 import type { VoucherCard } from '@/pages/partner/kode';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { Camera, ChevronLeft } from 'lucide-react';
@@ -14,7 +15,7 @@ export default function FotoBukti({ voucher, openedAt, adminWhatsapp }: { vouche
         ? `https://wa.me/${adminWhatsapp}?text=${encodeURIComponent(`Halo admin Pickme, kamera tidak bisa dibuka untuk foto bukti voucher ${voucher.code}.`)}`
         : null;
     const partnerName = (usePage().props.partner as { name: string } | null)?.name ?? '';
-    const { video, cameraOn, cameraError, setCameraError, capture } = useCameraCapture('bukti.jpg');
+    const { videoRef, cameraOn, cameraError, setCameraError, capture } = useCameraCapture('bukti.jpg');
     const [preview, setPreview] = useState<string | null>(null);
     const [sendFailed, setSendFailed] = useState(false);
     const form = useForm<{ photo: File | null }>({ photo: null });
@@ -38,7 +39,7 @@ export default function FotoBukti({ voucher, openedAt, adminWhatsapp }: { vouche
         setSendFailed(false);
         // Gagal kirim (koneksi putus atau server menolak): lembar "Foto belum terkirim".
         let sent = false;
-        form.post(`/mitra/kode/${voucher.code}/foto`, {
+        form.post(mitraUrl(`/kode/${voucher.code}/foto`), {
             forceFormData: true,
             onSuccess: () => (sent = true),
             onFinish: () => !sent && setSendFailed(true),
@@ -57,7 +58,7 @@ export default function FotoBukti({ voucher, openedAt, adminWhatsapp }: { vouche
                 {/* Kembali ke halaman terakhir (Cek kode atau Rincian tukar); dibuka langsung: ke Rincian tukar. */}
                 <button
                     type="button"
-                    onClick={() => (window.history.length > 1 ? window.history.back() : router.visit(`/mitra/tukar/${voucher.code}`))}
+                    onClick={() => (window.history.length > 1 ? window.history.back() : router.visit(mitraUrl(`/tukar/${voucher.code}`)))}
                     aria-label="Kembali"
                     className="bg-ink text-lime grid size-10 shrink-0 place-items-center rounded-full"
                 >
@@ -73,7 +74,7 @@ export default function FotoBukti({ voucher, openedAt, adminWhatsapp }: { vouche
                                 <img src={preview} alt="Pratinjau foto bukti" className="size-full object-cover" />
                             ) : (
                                 <>
-                                    <video ref={video} playsInline muted className="size-full object-cover" />
+                                    <video ref={videoRef} playsInline muted className="size-full object-cover" />
                                     {!cameraOn && (
                                         <div className="absolute inset-0 grid place-items-center">
                                             <div className="flex h-[66%] w-[50%] flex-col items-center justify-center gap-4 rounded-3xl bg-gradient-to-b from-[#d4b062] via-[#a77c3c] to-[#6e4718]">
@@ -161,7 +162,7 @@ export default function FotoBukti({ voucher, openedAt, adminWhatsapp }: { vouche
                 secondary={
                     adminLink
                         ? { label: 'Hubungi admin', onClick: () => window.open(adminLink, '_blank', 'noopener') }
-                        : { label: 'Lewati dulu', href: '/mitra' }
+                        : { label: 'Lewati dulu', href: mitraUrl() }
                 }
                 primary={{ label: 'Coba lagi', onClick: () => window.location.reload() }}
             />

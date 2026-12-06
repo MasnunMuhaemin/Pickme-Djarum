@@ -248,6 +248,10 @@ class PartnerPortalController extends Controller
         if ($voucher->type !== 'voucher' || $voucher->isKuota()) {
             return ['unknown', null];
         }
+        // Voucher warung yang terbit sebelum akun warung ini dibuat: ambil alih lalu lanjutkan.
+        if ($voucher->partner_id === null && $partner->adoptOutletVouchers() > 0) {
+            $voucher->refresh();
+        }
         if ($voucher->partner_id !== $partner->id) {
             return ['not_mine', null];
         }

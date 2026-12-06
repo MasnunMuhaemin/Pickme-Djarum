@@ -1,5 +1,6 @@
 import { Btn, BtnLink, FieldError, Modal, Phone, SearchInput, SelectInput, TextInput, matches, rupiah } from '@/features/admin/ui';
 import AdminLayout from '@/layouts/admin-layout';
+import { adminUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import type { LucideIcon } from 'lucide-react';
@@ -45,6 +46,7 @@ function Switch({ on, onClick, label }: { on: boolean; onClick: () => void; labe
     return (
         <button
             type="button"
+            data-manage-lock
             onClick={onClick}
             aria-pressed={on}
             aria-label={label}
@@ -64,7 +66,7 @@ function Stat({ icon: Icon, value, label, hint }: { icon: LucideIcon; value: num
             <div>
                 <p className="text-[24px] leading-none font-extrabold">{value}</p>
                 <p className="mt-1 text-[12px] font-bold">{label}</p>
-                <p className="text-ink/50 text-[10px]">{hint}</p>
+                <p className="text-ink text-[10px]">{hint}</p>
             </div>
         </div>
     );
@@ -80,18 +82,18 @@ function PrizeDialog({ prize, partners, onClose }: { prize: Prize | null; partne
     });
     const save = () => {
         const opts = { preserveScroll: true, onSuccess: onClose };
-        if (prize) form.put(`/admin/mystery-gift/hadiah/${prize.id}`, opts);
-        else form.post('/admin/mystery-gift/hadiah', opts);
+        if (prize) form.put(adminUrl(`/mystery-gift/hadiah/${prize.id}`), opts);
+        else form.post(adminUrl('/mystery-gift/hadiah'), opts);
     };
     return (
         <Modal open onClose={onClose}>
-            <h3 className="pr-8 text-[16px] font-extrabold">{prize ? `Ubah ${prize.name}` : 'Tambah hadiah'}</h3>
-            <p className="text-ink/55 mt-1 text-[12px]">
-                Isi mystery gift bebas. Peserta yang menang mendapat satu hadiah acak dari yang aktif dan stoknya masih ada.
+            <h3 className="pr-8 text-[16px] font-extrabold">{prize ? `Ubah ${prize.name}` : 'Tambah benefit'}</h3>
+            <p className="text-ink mt-1 text-[12px]">
+                Isi mystery gift bebas. Peserta yang mendapat mystery gift menerima satu benefit dari yang aktif dan stoknya masih ada.
             </p>
             <div className="mt-3 space-y-3">
                 <label className="block text-[11px] font-bold">
-                    Nama hadiah
+                    Nama benefit
                     <TextInput
                         value={form.data.name}
                         onChange={(e) => form.setData('name', e.target.value)}
@@ -168,7 +170,7 @@ function CodeDialog({ row, onClose }: { row: Row; onClose: () => void }) {
     return (
         <Modal open onClose={onClose}>
             <h3 className="pr-8 text-[16px] font-extrabold">Kirim kode · {row.prize}</h3>
-            <p className="text-ink/55 mt-1 text-[12px]">
+            <p className="text-ink mt-1 text-[12px]">
                 Untuk {row.name}. Setelah disimpan, kirim kodenya lewat WhatsApp; peserta juga melihatnya di detail mystery gift.
             </p>
             <label className="mt-3 block text-[11px] font-bold">
@@ -189,7 +191,7 @@ function CodeDialog({ row, onClose }: { row: Row; onClose: () => void }) {
                     variant="yellow"
                     className="h-10 justify-center rounded-full"
                     disabled={!form.data.code.trim() || form.processing}
-                    onClick={() => form.post(`/admin/mystery-gift/voucher/${row.id}/kode`, { preserveScroll: true, onSuccess: onClose })}
+                    onClick={() => form.post(adminUrl(`/mystery-gift/voucher/${row.id}/kode`), { preserveScroll: true, onSuccess: onClose })}
                 >
                     Simpan kode
                 </Btn>
@@ -235,7 +237,7 @@ export default function MysteryGift({
         <AdminLayout active="mystery-gift" title="Mystery gift" subtitle="Pusat kontrol mystery gift">
             <div className="-mt-2 mb-4 flex items-center justify-end gap-2 text-[12px] font-extrabold">
                 Mystery gift {enabled ? 'aktif' : 'nonaktif'}
-                <Switch on={enabled} onClick={() => post('/admin/mystery-gift/aktif')} label="Mystery gift aktif" />
+                <Switch on={enabled} onClick={() => post(adminUrl('/mystery-gift/aktif'))} label="Mystery gift aktif" />
             </div>
 
             {mysteryWa && (
@@ -251,7 +253,7 @@ export default function MysteryGift({
                 <Stat icon={Users} value={stats.total} label="Penerima" hint={`${stats.vouchers} voucher · ${stats.packs} produk gratis`} />
                 <Stat icon={Clock} value={stats.waiting} label="Menunggu diproses" hint="kode, top up, atau ambil" />
                 <Stat icon={Check} value={stats.done} label="Selesai diproses" hint="tidak perlu aksi admin" />
-                <Stat icon={Box} value={stats.stockLeft} label="Stok tersisa" hint={`dari ${stats.stockTotal} hadiah`} />
+                <Stat icon={Box} value={stats.stockLeft} label="Stok tersisa" hint={`dari ${stats.stockTotal} benefit`} />
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
@@ -264,13 +266,16 @@ export default function MysteryGift({
                                 {enabled ? 'Aktif' : 'Nonaktif'}
                             </span>
                         </div>
-                        <p className="text-ink/55 text-[11px]">Diundi saat kartu cap peserta mencapai cap hijau ke-5. Satu kali per peserta.</p>
+                        <p className="text-ink text-[11px]">
+                            Ditentukan sistem saat kartu cap peserta mencapai cap hijau ke-5. Satu kali per peserta.
+                        </p>
                     </div>
                     <div className="mt-3">
                         <div className="flex items-center justify-between">
                             <p className="text-[12px] font-extrabold">Peluang yang didapat</p>
                             {!editingChance && (
                                 <button
+                                    data-manage
                                     type="button"
                                     onClick={() => setEditingChance(true)}
                                     className="border-ink rounded-full border-2 px-3 py-0.5 text-[11px] font-extrabold"
@@ -283,7 +288,7 @@ export default function MysteryGift({
                             <span className="bg-lime" style={{ width: `${chance}%` }} />
                             <span className="flex-1 bg-[#0b0b0b]" />
                         </div>
-                        <p className="text-ink/60 mt-1.5 flex gap-4 text-[11px]">
+                        <p className="text-ink mt-1.5 flex gap-4 text-[11px]">
                             <span>● Dapat {chance}%</span>
                             <span>● Tidak dapat {100 - chance}%</span>
                         </p>
@@ -304,7 +309,7 @@ export default function MysteryGift({
                                     className="ml-auto rounded-full"
                                     disabled={chanceForm.processing}
                                     onClick={() =>
-                                        chanceForm.post('/admin/mystery-gift/peluang', {
+                                        chanceForm.post(adminUrl('/mystery-gift/peluang'), {
                                             preserveScroll: true,
                                             onSuccess: () => setEditingChance(false),
                                         })
@@ -321,56 +326,82 @@ export default function MysteryGift({
                 <section className="rounded-2xl bg-white p-5">
                     <div className="flex items-center justify-between">
                         <h2 className="text-[14px] font-extrabold">Isi mystery gift</h2>
-                        <Btn variant="yellow" className="rounded-full" onClick={() => setPrizeDialog('new')}>
-                            <Plus className="size-3.5" /> Tambah hadiah
+                        <Btn data-manage variant="yellow" className="rounded-full" onClick={() => setPrizeDialog('new')}>
+                            <Plus className="size-3.5" /> Tambah benefit
                         </Btn>
                     </div>
                     <div className="mt-3 overflow-x-auto">
                         <table className="w-full min-w-[420px] text-[12px]">
-                        <thead>
-                            <tr className="text-ink/50 text-left text-[11px]">
-                                <th className="py-2 font-semibold">Hadiah</th>
-                                <th className="py-2 font-semibold">Pemenuhan</th>
-                                <th className="py-2 font-semibold">Stok</th>
-                                <th className="py-2 text-right font-semibold">Aktif</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-ink/5 divide-y">
-                            {prizes.map((p) => (
-                                <tr key={p.id}>
-                                    <td className="py-2.5">
-                                        <button type="button" onClick={() => setPrizeDialog(p)} className="text-left font-extrabold hover:underline">
-                                            {p.name}
-                                        </button>
-                                        {p.value > 0 && <span className="text-ink/50 block text-[10px]">{rupiah(p.value)}</span>}
-                                    </td>
-                                    <td className="text-ink/60 py-2.5">
-                                        {p.fulfillment === 'mitra' && p.partner ? `Tukar di ${p.partner}` : p.fulfillment_label}
-                                    </td>
-                                    <td className="py-2.5 font-extrabold tabular-nums">
-                                        {p.stock - p.given} / {p.stock}
-                                    </td>
-                                    <td className="py-2.5 text-right">
-                                        <Switch
-                                            on={p.active}
-                                            onClick={() => post(`/admin/mystery-gift/hadiah/${p.id}/aktif`)}
-                                            label={`Aktifkan ${p.name}`}
-                                        />
-                                    </td>
+                            <thead>
+                                <tr className="text-ink text-left text-[11px]">
+                                    <th className="py-2 font-semibold">Benefit</th>
+                                    <th className="py-2 font-semibold">Pemenuhan</th>
+                                    <th className="py-2 font-semibold">Stok</th>
+                                    <th className="py-2 text-right font-semibold">Aktif</th>
                                 </tr>
-                            ))}
-                            {prizes.length === 0 && (
-                                <tr>
-                                    <td colSpan={4} className="text-ink/50 py-6 text-center">
-                                        Belum ada isi mystery gift. Tanpa isi, peserta yang menang undian tidak mendapat apa-apa.
-                                    </td>
-                                </tr>
-                            )}
-                        </tbody>
+                            </thead>
+                            <tbody className="divide-ink/5 divide-y">
+                                {prizes.map((p) => (
+                                    <tr key={p.id}>
+                                        <td className="py-2.5">
+                                            <button
+                                                type="button"
+                                                data-manage-lock
+                                                onClick={() => setPrizeDialog(p)}
+                                                className="text-left font-extrabold hover:underline"
+                                            >
+                                                {p.name}
+                                            </button>
+                                            {p.value > 0 && <span className="text-ink block text-[10px]">{rupiah(p.value)}</span>}
+                                        </td>
+                                        <td className="text-ink py-2.5">
+                                            {p.fulfillment === 'mitra' && p.partner ? `Tukar di ${p.partner}` : p.fulfillment_label}
+                                        </td>
+                                        <td className="py-2.5 font-extrabold tabular-nums">
+                                            {p.stock - p.given} / {p.stock}
+                                        </td>
+                                        <td className="py-2.5 text-right">
+                                            <div className="flex items-center justify-end gap-3">
+                                                <Switch
+                                                    on={p.active}
+                                                    onClick={() => post(adminUrl(`/mystery-gift/hadiah/${p.id}/aktif`))}
+                                                    label={`Aktifkan ${p.name}`}
+                                                />
+                                                <button
+                                                    data-manage
+                                                    type="button"
+                                                    className="text-[11px] font-extrabold text-[#b42318] hover:underline"
+                                                    onClick={() => {
+                                                        if (
+                                                            window.confirm(
+                                                                `Hapus benefit ${p.name}? Hanya bisa untuk benefit yang belum pernah diberikan.`,
+                                                            )
+                                                        ) {
+                                                            router.delete(adminUrl(`/mystery-gift/hadiah/${p.id}`), {
+                                                                preserveScroll: true,
+                                                                onError: (e) => e.prize && window.alert(e.prize),
+                                                            });
+                                                        }
+                                                    }}
+                                                >
+                                                    Hapus
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))}
+                                {prizes.length === 0 && (
+                                    <tr>
+                                        <td colSpan={4} className="text-ink py-6 text-center">
+                                            Belum ada isi mystery gift. Tanpa isi, peserta yang terpilih tidak mendapat apa-apa.
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
                         </table>
                     </div>
-                    <p className="text-ink/45 mt-2 text-[10px]">
-                        Hadiah diundi acak dari yang aktif dan stoknya masih ada. Stok habis otomatis tidak ikut diundi. Stok: sisa / total.
+                    <p className="text-ink mt-2 text-[10px]">
+                        Benefit ditentukan sistem dari yang aktif dan stoknya masih ada. Stok habis otomatis tidak ikut. Stok: sisa / total.
                     </p>
                 </section>
             </div>
@@ -404,10 +435,10 @@ export default function MysteryGift({
                 <div className="mt-3 overflow-x-auto">
                     <table className="w-full min-w-[760px] text-[12px]">
                         <thead>
-                            <tr className="text-ink/50 text-left text-[11px]">
+                            <tr className="text-ink text-left text-[11px]">
                                 <th className="py-2 font-semibold">Waktu</th>
                                 <th className="py-2 font-semibold">Peserta</th>
-                                <th className="py-2 font-semibold">Hadiah</th>
+                                <th className="py-2 font-semibold">Benefit</th>
                                 <th className="py-2 font-semibold">Status</th>
                                 <th className="py-2 text-right font-semibold">Aksi</th>
                             </tr>
@@ -415,16 +446,16 @@ export default function MysteryGift({
                         <tbody className="divide-ink/5 divide-y">
                             {shown.map((r) => (
                                 <tr key={r.key}>
-                                    <td className="text-ink/60 py-2.5">{r.at}</td>
+                                    <td className="text-ink py-2.5">{r.at}</td>
                                     <td className="py-2.5">
                                         <span className="block font-extrabold">{r.name}</span>
                                         {r.whatsapp && <Phone value={r.whatsapp} />}
                                     </td>
                                     <td className="py-2.5">
                                         <span className="flex items-center gap-1.5 font-bold">
-                                            <Gift className="text-ink/40 size-3.5" /> {r.prize.replace(/^Mystery gift:\s*/, '')}
+                                            <Gift className="text-ink size-3.5" /> {r.prize.replace(/^Mystery gift:\s*/, '')}
                                         </span>
-                                        <span className="text-ink/50 text-[10px]">{r.fulfillment}</span>
+                                        <span className="text-ink text-[10px]">{r.fulfillment}</span>
                                     </td>
                                     <td className="py-2.5">
                                         <span
@@ -444,22 +475,30 @@ export default function MysteryGift({
                                                 </BtnLink>
                                             )}
                                             {r.action === 'kode' && (
-                                                <Btn variant="outline" onClick={() => setSending(r)}>
+                                                <Btn data-manage variant="outline" onClick={() => setSending(r)}>
                                                     Kirim kode
                                                 </Btn>
                                             )}
                                             {r.action === 'topup' && (
-                                                <Btn variant="outline" onClick={() => post(`/admin/mystery-gift/voucher/${r.id}/topup`)}>
+                                                <Btn
+                                                    data-manage
+                                                    variant="outline"
+                                                    onClick={() => post(adminUrl(`/mystery-gift/voucher/${r.id}/topup`))}
+                                                >
                                                     Tandai selesai
                                                 </Btn>
                                             )}
                                             {r.action === 'ambil' && (
-                                                <Btn variant="outline" onClick={() => post(`/admin/mystery-gift/produk/${r.id}/selesai`)}>
+                                                <Btn
+                                                    data-manage
+                                                    variant="outline"
+                                                    onClick={() => post(adminUrl(`/mystery-gift/produk/${r.id}/selesai`))}
+                                                >
                                                     Tandai diambil
                                                 </Btn>
                                             )}
                                             {!r.action && !r.done && r.label === 'Isi nomor tujuan' && (
-                                                <span className="text-ink/50 text-[11px]">Menunggu nomor peserta</span>
+                                                <span className="text-ink text-[11px]">Menunggu nomor peserta</span>
                                             )}
                                         </span>
                                     </td>
@@ -467,7 +506,7 @@ export default function MysteryGift({
                             ))}
                             {shown.length === 0 && (
                                 <tr>
-                                    <td colSpan={5} className="text-ink/50 py-8 text-center">
+                                    <td colSpan={5} className="text-ink py-8 text-center">
                                         Belum ada penerima.
                                     </td>
                                 </tr>
@@ -481,35 +520,35 @@ export default function MysteryGift({
                 <h2 className="text-[14px] font-extrabold">Akun yang bisa mendapat mystery gift</h2>
                 <div className="mt-3 grid grid-cols-1 gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
                     <div>
-                        <p className="text-ink/55 text-[11px] font-bold">Siapa yang bisa dapat</p>
+                        <p className="text-ink text-[11px] font-bold">Siapa yang bisa dapat</p>
                         {(
                             [
                                 ['all', 'Semua peserta', 'Semua akun yang memenuhi syarat pemicu bisa dapat.'],
                                 ['list', 'Hanya akun di daftar izin', 'Akun lain tidak dapat, walau memenuhi syarat.'],
                             ] as const
                         ).map(([key, title, text]) => (
-                            <label key={key} className="mt-3 flex cursor-pointer gap-3">
+                            <label key={key} data-manage-lock className="mt-3 flex cursor-pointer gap-3">
                                 <input
                                     type="radio"
                                     name="audience"
                                     checked={audience === key}
-                                    onChange={() => post('/admin/mystery-gift/akun', { audience: key })}
+                                    onChange={() => post(adminUrl('/mystery-gift/akun'), { audience: key })}
                                     className="accent-lime-dark mt-0.5 size-4"
                                 />
                                 <span>
                                     <span className="block text-[12px] font-extrabold">{title}</span>
-                                    <span className="text-ink/55 block text-[11px]">{text}</span>
+                                    <span className="text-ink block text-[11px]">{text}</span>
                                 </span>
                             </label>
                         ))}
                         <p className="mt-4 rounded-xl bg-[#fff1d6] px-3 py-2.5 text-[11px] text-[#7a5410]">
                             Daftar blokir selalu berlaku. Akun yang diblokir tidak pernah mendapat mystery gift, apa pun pilihannya.
                         </p>
-                        <p className="text-ink/50 mt-2 text-[11px]">Satu akun hanya bisa mendapat satu mystery gift.</p>
+                        <p className="text-ink mt-2 text-[11px]">Satu akun hanya bisa mendapat satu mystery gift.</p>
                     </div>
                     <div>
-                        <p className="text-ink/55 text-[11px] font-bold">Daftar akun khusus</p>
-                        <div className="mt-2 flex flex-wrap gap-2">
+                        <p className="text-ink text-[11px] font-bold">Daftar akun khusus</p>
+                        <div className="mt-2 flex flex-wrap gap-2" data-manage>
                             <TextInput
                                 value={accessForm.data.whatsapp}
                                 onChange={(e) => accessForm.setData('whatsapp', e.target.value.replace(/\D/g, '').slice(0, 13))}
@@ -522,7 +561,7 @@ export default function MysteryGift({
                                 disabled={accessForm.data.whatsapp.length < 10 || accessForm.processing}
                                 onClick={() => {
                                     accessForm.transform((d) => ({ ...d, kind: 'allow' }));
-                                    accessForm.post('/admin/mystery-gift/daftar', { preserveScroll: true, onSuccess: () => accessForm.reset() });
+                                    accessForm.post(adminUrl('/mystery-gift/daftar'), { preserveScroll: true, onSuccess: () => accessForm.reset() });
                                 }}
                             >
                                 Izinkan
@@ -533,7 +572,7 @@ export default function MysteryGift({
                                 disabled={accessForm.data.whatsapp.length < 10 || accessForm.processing}
                                 onClick={() => {
                                     accessForm.transform((d) => ({ ...d, kind: 'block' }));
-                                    accessForm.post('/admin/mystery-gift/daftar', { preserveScroll: true, onSuccess: () => accessForm.reset() });
+                                    accessForm.post(adminUrl('/mystery-gift/daftar'), { preserveScroll: true, onSuccess: () => accessForm.reset() });
                                 }}
                             >
                                 Blokir
@@ -542,60 +581,61 @@ export default function MysteryGift({
                         <FieldError message={accessForm.errors.whatsapp} />
                         <div className="mt-3 overflow-x-auto">
                             <table className="w-full min-w-[520px] text-[12px]">
-                            <thead>
-                                <tr className="text-ink/50 text-left text-[11px]">
-                                    <th className="py-2 font-semibold">Nomor</th>
-                                    <th className="py-2 font-semibold">Nama</th>
-                                    <th className="py-2 font-semibold">Status</th>
-                                    <th className="py-2 font-semibold">Ditambah</th>
-                                    <th className="py-2 text-right font-semibold">Aksi</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-ink/5 divide-y">
-                                {access.map((a) => (
-                                    <tr key={a.id}>
-                                        <td className="py-2">
-                                            <Phone value={a.whatsapp} />
-                                        </td>
-                                        <td className="py-2">{a.name ?? 'Belum terdaftar'}</td>
-                                        <td className="py-2">
-                                            <span
-                                                className={cn(
-                                                    'rounded-full px-2.5 py-0.5 text-[10px] font-extrabold',
-                                                    a.kind === 'allow' ? 'bg-lime' : 'bg-[#fde0dc] text-[#b42318]',
-                                                )}
-                                            >
-                                                {a.kind === 'allow' ? 'Diizinkan' : 'Diblokir'}
-                                            </span>
-                                        </td>
-                                        <td className="text-ink/55 py-2">
-                                            {a.by ?? '-'} · {a.at}
-                                        </td>
-                                        <td className="py-2 text-right">
-                                            <button
-                                                type="button"
-                                                onClick={() => router.delete(`/admin/mystery-gift/daftar/${a.id}`, { preserveScroll: true })}
-                                                className="text-[11px] font-extrabold text-[#b42318] hover:underline"
-                                            >
-                                                Hapus
-                                            </button>
-                                        </td>
+                                <thead>
+                                    <tr className="text-ink text-left text-[11px]">
+                                        <th className="py-2 font-semibold">Nomor</th>
+                                        <th className="py-2 font-semibold">Nama</th>
+                                        <th className="py-2 font-semibold">Status</th>
+                                        <th className="py-2 font-semibold">Ditambah</th>
+                                        <th className="py-2 text-right font-semibold">Aksi</th>
                                     </tr>
-                                ))}
-                                {access.length === 0 && (
-                                    <tr>
-                                        <td colSpan={5} className="text-ink/50 py-4 text-center">
-                                            Belum ada nomor di daftar.
-                                        </td>
-                                    </tr>
-                                )}
-                            </tbody>
+                                </thead>
+                                <tbody className="divide-ink/5 divide-y">
+                                    {access.map((a) => (
+                                        <tr key={a.id}>
+                                            <td className="py-2">
+                                                <Phone value={a.whatsapp} />
+                                            </td>
+                                            <td className="py-2">{a.name ?? 'Belum terdaftar'}</td>
+                                            <td className="py-2">
+                                                <span
+                                                    className={cn(
+                                                        'rounded-full px-2.5 py-0.5 text-[10px] font-extrabold',
+                                                        a.kind === 'allow' ? 'bg-lime' : 'bg-[#fde0dc] text-[#b42318]',
+                                                    )}
+                                                >
+                                                    {a.kind === 'allow' ? 'Diizinkan' : 'Diblokir'}
+                                                </span>
+                                            </td>
+                                            <td className="text-ink py-2">
+                                                {a.by ?? '-'} · {a.at}
+                                            </td>
+                                            <td className="py-2 text-right">
+                                                <button
+                                                    data-manage
+                                                    type="button"
+                                                    onClick={() => router.delete(adminUrl(`/mystery-gift/daftar/${a.id}`), { preserveScroll: true })}
+                                                    className="text-[11px] font-extrabold text-[#b42318] hover:underline"
+                                                >
+                                                    Hapus
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                    {access.length === 0 && (
+                                        <tr>
+                                            <td colSpan={5} className="text-ink py-4 text-center">
+                                                Belum ada nomor di daftar.
+                                            </td>
+                                        </tr>
+                                    )}
+                                </tbody>
                             </table>
                         </div>
-                        <p className="text-ink/45 mt-2 text-[10px]">
+                        <p className="text-ink mt-2 text-[10px]">
                             Daftar izin hanya dipakai bila dipilih &quot;Hanya akun di daftar izin&quot;. Mystery gift berupa voucher token atau
                             bensin lama diproses di{' '}
-                            <Link href="/admin/pemenuhan" className="underline">
+                            <Link href={adminUrl('/pemenuhan')} className="underline">
                                 Pemenuhan
                             </Link>
                             .
