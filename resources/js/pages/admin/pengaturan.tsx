@@ -160,9 +160,9 @@ export default function Pengaturan({
                 }
             >
                 <p className="text-ink text-[12px] leading-relaxed">
-                    Board fisik tetap 25 kotak. Di sini admin memilih jenis benefit yang sedang dibuka: saat klaim, sistem hanya memilihkan kotak
-                    berisi benefit yang dicentang, di semua warung. Kalau benefit yang dibuka sudah habis di sebuah warung, peserta di warung itu
-                    belum bisa klaim sampai benefit lain dibuka.
+                    Board fisik tetap 25 kotak. Di sini admin memilih jenis benefit yang sedang dibuka: saat klaim, sistem mendahulukan kotak
+                    berisi benefit yang dicentang, di semua warung. Kalau benefit yang dibuka sudah habis di sebuah warung, peserta tetap bisa
+                    klaim dari kotak lain yang masih ada.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2" data-manage-lock>
                     {[

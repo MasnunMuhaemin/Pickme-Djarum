@@ -10,7 +10,8 @@ use Illuminate\Database\Eloquent\Relations\Relation;
 
 /**
  * Hadiah yang sedang dibuka untuk peserta (CMS Pengaturan), berlaku di semua warung. Papan fisik tetap 25 hadiah;
- * pengaturan ini hanya membatasi kotak mana yang boleh dipilihkan sistem saat klaim. Kosong (bawaan) = semua hadiah.
+ * pengaturan ini menentukan kotak mana yang didahulukan sistem saat klaim. Bila kotak yang dibuka sudah habis di
+ * sebuah warung, sistem memakai sisa kotak lain. Kosong (bawaan) = semua hadiah.
  * Kunci: "merch", "limited", atau "type:<id jenis voucher>".
  */
 class OpenPrizes

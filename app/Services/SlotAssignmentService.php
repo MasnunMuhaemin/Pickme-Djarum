@@ -39,16 +39,17 @@ class SlotAssignmentService
         return DB::transaction(function () use ($claim, $outlet) {
             // Saran slot tanpa penahanan: utamakan slot kosong yang belum disarankan ke peserta lain.
             $suggested = Claim::where('status', 'draft')->whereNotNull('slot_id')->pluck('slot_id');
-            // Hanya hadiah yang sedang dibuka admin (Pengaturan > Hadiah yang bisa didapat), di semua warung.
-            $slots = OpenPrizes::scope($outlet->board->slots()->where('status', '!=', 'used'))->lockForUpdate();
-            $slot = (clone $slots)->whereNotIn('id', $suggested)->inRandomOrder()->first() ?? $slots->inRandomOrder()->first();
+            $pick = fn ($query) => (clone $query)->whereNotIn('id', $suggested)->inRandomOrder()->first()
+                ?? $query->inRandomOrder()->first();
+            // Hadiah yang sedang dibuka admin (Pengaturan > Hadiah yang bisa didapat) didahulukan.
+            $slot = $pick(OpenPrizes::scope($outlet->board->slots()->where('status', '!=', 'used'))->lockForUpdate());
+            if (! $slot) {
+                // Yang dibuka sudah habis di warung ini: pakai sisa kotak lain supaya peserta tidak gagal klaim.
+                $slot = $pick($outlet->board->slots()->where('status', '!=', 'used')->lockForUpdate());
+            }
 
             if (! $slot) {
-                $boardHasLeft = $outlet->board->slots()->where('status', '!=', 'used')->exists();
-
-                return ['error' => $boardHasLeft
-                    ? 'Benefit yang sedang dibuka sudah habis di warung ini. Coba lagi nanti.'
-                    : 'Semua kartu di warung ini sudah diambil.'];
+                return ['error' => 'Semua kartu di warung ini sudah diambil.'];
             }
 
             // slot_id unik per klaim: saran lama di klaim draf lain dilepas.

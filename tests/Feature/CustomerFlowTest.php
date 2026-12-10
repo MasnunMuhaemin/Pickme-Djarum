@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\VoucherType;
 use App\Models\ActivityLog;
 use App\Models\Area;
 use App\Models\Claim;
@@ -19,11 +18,11 @@ use App\Models\Setting;
 use App\Models\Slot;
 use App\Models\User;
 use App\Models\Voucher;
-use App\Services\RewardCreationService;
+use App\Models\VoucherType;
 use App\Services\PackCodeService;
-use App\Support\ClaimFlags;
-use App\Support\OpenPrizes;
+use App\Services\RewardCreationService;
 use App\Services\SlotAssignmentService;
+use App\Support\ClaimFlags;
 use App\Support\ProgramParameters;
 use Database\Seeders\CustomerSeeder;
 use Database\Seeders\DemoPackCodeSeeder;
@@ -175,7 +174,7 @@ class CustomerFlowTest extends TestCase
         Slot::query()->update(['prize_type' => $type]);
     }
 
-    public function test_participant_only_gets_prizes_opened_by_admin(): void
+    public function test_participant_gets_prizes_opened_by_admin_first(): void
     {
         $outlet = Outlet::where('code', 'W07')->firstOrFail();
         $galon = VoucherType::create(['name' => 'Galon', 'value' => 20000, 'quantity' => 3, 'fulfillment' => 'mitra']);
@@ -200,13 +199,22 @@ class CustomerFlowTest extends TestCase
             $slot->update(['status' => 'used']);
         }
 
-        // Galon habis di warung ini: tidak bisa klaim, walau papan masih punya merchandise.
+        // Galon habis di warung ini: peserta tetap dapat sisa kotak lain, tidak gagal klaim.
         $claim = $service->createClaim($participant, $outlet);
-        $this->assertSame('Benefit yang sedang dibuka sudah habis di warung ini. Coba lagi nanti.', $service->assignToClaim($claim)['error']);
-
-        // Semua hadiah dibuka lagi: kotak merchandise bisa didapat.
-        OpenPrizes::save(null);
         $this->assertSame('merch', $service->assignToClaim($claim)['claim']->slot->prize_type);
+    }
+
+    public function test_failed_claims_do_not_use_the_daily_limit(): void
+    {
+        $participant = $this->readyParticipant();
+        $outlet = Outlet::where('code', 'W07')->firstOrFail();
+        $service = app(SlotAssignmentService::class);
+        $service->createClaim($participant, $outlet);
+        $service->createClaim($participant, $outlet);
+
+        // Foto tidak terkirim dan slot tidak dapat: klaim draf tidak memakan jatah klaim harian.
+        $this->assertSame(0, Participant::claimsTodayOf($participant->id));
+        $this->get('/participant/foto')->assertOk();
     }
 
     public function test_forms_are_rate_limited(): void
@@ -994,7 +1002,7 @@ class CustomerFlowTest extends TestCase
         $this->assertSame('done', $gift->status);
         $this->get('/participant/hadiah')->assertInertia(fn ($page) => $page
             ->where('rewards.0.title', 'Limited edition')
-            ->where('rewards.0.description', "Ambil di warung tempat kamu klaim: ".Outlet::first()->name)
+            ->where('rewards.0.description', 'Ambil di warung tempat kamu klaim: '.Outlet::first()->name)
             ->where('rewards.0.status_label', 'Selesai'));
     }
 

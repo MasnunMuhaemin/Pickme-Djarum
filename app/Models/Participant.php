@@ -37,12 +37,13 @@ class Participant extends Model
         return config('participant.daily_claim_limit_enabled') ? (int) config('participant.daily_claim_limit') : 0;
     }
 
-    /** Jumlah klaim hari ini yang dihitung untuk batas harian (klaim ditolak tidak dihitung). */
+    /** Jumlah klaim hari ini yang dihitung untuk batas harian (klaim ditolak dan draf yang gagal tidak dihitung). */
     public static function claimsTodayOf(int $id): int
     {
         return Claim::where('participant_id', $id)
             ->where('status', '!=', 'rejected')
-            ->where('created_at', '>=', today())
+            ->whereNotNull('submitted_at')
+            ->where('submitted_at', '>=', today())
             ->count();
     }
 
