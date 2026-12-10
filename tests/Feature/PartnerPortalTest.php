@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\ActivityLog;
 use App\Models\Area;
 use App\Models\Claim;
 use App\Models\Outlet;
 use App\Models\Participant;
 use App\Models\Partner;
+use App\Models\PartnerPayout;
 use App\Models\Slot;
 use App\Models\User;
 use App\Models\Voucher;
@@ -130,6 +132,64 @@ class PartnerPortalTest extends TestCase
         // Voucher mitra lain tidak bisa ditukar di sini.
         $this->post('/mitra/kode/KGROTHER1/tukar');
         $this->assertSame('sent', Voucher::where('code', 'KGROTHER1')->value('status'));
+    }
+
+    public function test_super_admin_redeems_for_partner_and_can_cancel_before_recap(): void
+    {
+        $voucher = $this->voucher($this->kopi, 'KGRADMIN01');
+        $admin = User::factory()->create(['is_admin' => true]);
+        $this->actingAs($admin);
+
+        $this->post('/admin/mitra/tukar/cari', ['mitra' => $this->kopi->id, 'kode' => 'kgr-admin 01'])
+            ->assertRedirect('/admin/mitra/tukar?mitra='.$this->kopi->id)
+            ->assertSessionHas('admin_redemption.code', 'KGRADMIN01');
+
+        $this->post('/admin/mitra/tukar/simpan', [
+            'mitra' => $this->kopi->id,
+            'kode' => 'KGRADMIN01',
+            'photo' => UploadedFile::fake()->image('bukti.jpg'),
+        ])->assertSessionHas('status');
+
+        $voucher->refresh();
+        $this->assertSame('redeemed', $voucher->status);
+        $this->assertNotNull($voucher->redeemed_at);
+        $this->assertSame('proofs/'.$voucher->id.'.jpg', $voucher->proof_path);
+        $this->assertTrue(ActivityLog::where('action', 'voucher.redeemed')->where('actor_type', 'admin')->where('actor_id', $admin->id)->exists());
+
+        // Salah input bisa dibatalkan selama rekap minggu itu belum dibuat.
+        $this->post("/admin/mitra/tukar/{$voucher->id}/batal")->assertSessionHas('status');
+        $voucher->refresh();
+        $this->assertSame('sent', $voucher->status);
+        $this->assertNull($voucher->redeemed_at);
+        $this->assertNull($voucher->proof_path);
+        $this->assertFalse(Storage::disk('local')->exists('proofs/'.$voucher->id.'.jpg'));
+    }
+
+    public function test_only_super_admin_can_redeem_for_partner(): void
+    {
+        $voucher = $this->voucher($this->kopi, 'KGRADMIN02');
+        $this->actingAs(User::factory()->create(['is_admin' => true, 'role' => 'operator']));
+
+        $this->post('/admin/mitra/tukar/simpan', ['mitra' => $this->kopi->id, 'kode' => 'KGRADMIN02'])->assertForbidden();
+        $this->assertSame('sent', $voucher->fresh()->status);
+    }
+
+    public function test_cancel_is_refused_when_partner_recap_already_exists(): void
+    {
+        $voucher = $this->voucher($this->kopi, 'KGRADMIN03');
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $this->post('/admin/mitra/tukar/simpan', ['mitra' => $this->kopi->id, 'kode' => 'KGRADMIN03'])->assertSessionHas('status');
+
+        PartnerPayout::create([
+            'partner_id' => $this->kopi->id,
+            'week_start' => now()->startOfWeek(),
+            'redeemed_count' => 1,
+            'total_value' => 30000,
+            'status' => 'menunggu_bayar',
+        ]);
+
+        $this->post("/admin/mitra/tukar/{$voucher->id}/batal")->assertSessionHasErrors('cancel');
+        $this->assertSame('redeemed', $voucher->fresh()->status);
     }
 
     public function test_voucher_expiry_can_be_configured(): void

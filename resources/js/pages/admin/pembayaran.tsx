@@ -1,4 +1,4 @@
-import { Btn, DateInput, ExportButton, FieldError, Modal, TextInput, rupiah } from '@/features/admin/ui';
+import { Btn, BtnLink, DateInput, ExportButton, FieldError, Modal, TextInput, rupiah } from '@/features/admin/ui';
 import AdminLayout from '@/layouts/admin-layout';
 import { adminUrl } from '@/lib/paths';
 import { cn } from '@/lib/utils';
@@ -217,12 +217,14 @@ export default function Pembayaran({
     rows,
     detail,
     summary,
+    canRedeem,
 }: {
     week: 'ini' | 'lalu';
     weekLabel: string;
     rows: Row[];
     detail: Detail | null;
     summary: { partners: number; vouchers: number; value: number };
+    canRedeem: boolean;
 }) {
     return (
         <AdminLayout
@@ -251,6 +253,11 @@ export default function Pembayaran({
                             </Link>
                         ))}
                     </div>
+                    {canRedeem && (
+                        <BtnLink href={adminUrl('/mitra/tukar')} variant="yellow">
+                            Tukar voucher mitra
+                        </BtnLink>
+                    )}
                     <ExportButton
                         href={adminUrl(`/pembayaran/ekspor?minggu=${week}`)}
                         note={`Sesuai tampilan: rekap dan detail transaksi minggu ${week === 'ini' ? 'ini' : 'lalu'} (${weekLabel}).`}

@@ -5,17 +5,16 @@ namespace App\Http\Controllers\Partner;
 use App\Http\Controllers\Controller;
 use App\Models\Partner;
 use App\Models\PartnerPayout;
-use App\Models\Slot;
 use App\Models\Voucher;
 use App\Services\PhotoService;
 use App\Services\RewardCreationService;
+use App\Services\VoucherRedemptionService;
 use App\Support\ActivityLogger;
 use App\Support\RewardPresenter;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -27,7 +26,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class PartnerPortalController extends Controller
 {
-    public function __construct(private PhotoService $photos) {}
+    public function __construct(private PhotoService $photos, private VoucherRedemptionService $redemptions) {}
 
     /**
      * Cek kode. Hasil yang tidak bisa ditukar dan "Voucher sudah ditukar" tampil sebagai popup di atas layar ini
@@ -50,13 +49,13 @@ class PartnerPortalController extends Controller
             return back()->withErrors(['code' => 'Isi kode dari peserta.']);
         }
 
-        return $this->state($this->partner($request), $code)[0] === 'valid' ? to_route('mitra.kode', $code) : $this->refused($request, $code);
+        return $this->redemptions->state($this->partner($request), $code)[0] === 'valid' ? to_route('mitra.kode', $code) : $this->refused($request, $code);
     }
 
     /** Kode valid: kartu voucher dengan tombol Tukar sekarang. Kode lain kembali ke Cek kode dengan popup alasannya. */
     public function result(Request $request, string $code): Response|RedirectResponse
     {
-        [$state, $voucher] = $this->state($this->partner($request), $code);
+        [$state, $voucher] = $this->redemptions->state($this->partner($request), $code);
         if ($state !== 'valid') {
             return $this->refused($request, $code);
         }
@@ -67,23 +66,13 @@ class PartnerPortalController extends Controller
     /** Kembali ke Cek kode dengan popup alasan tidak bisa ditukar. */
     private function refused(Request $request, string $code): RedirectResponse
     {
-        return to_route('mitra.cek')->with('mitra_check', ['state' => $this->state($this->partner($request), $code)[0], 'code' => $code]);
+        return to_route('mitra.cek')->with('mitra_check', ['state' => $this->redemptions->state($this->partner($request), $code)[0], 'code' => $code]);
     }
 
     /** Tukar bersifat final di sisi mitra dan hanya sekali (PRD bagian 8). */
     public function redeem(Request $request, string $code): RedirectResponse
     {
-        $partner = $this->partner($request);
-        $redeemed = DB::transaction(function () use ($partner, $code) {
-            $voucher = Voucher::where('code', $code)->lockForUpdate()->first();
-            if ($this->state($partner, $code, $voucher)[0] !== 'valid') {
-                return false;
-            }
-            $voucher->update(['status' => 'redeemed', 'redeemed_at' => now(), 'sent_at' => $voucher->sent_at ?? now()]);
-            ActivityLogger::log('voucher.redeemed', 'voucher', $voucher->id, [], $partner);
-
-            return true;
-        });
+        $redeemed = $this->redemptions->redeem($this->partner($request), $code, $this->partner($request));
 
         // Berhasil: popup "Voucher sudah ditukar" dengan tombol Foto bukti di atas Cek kode.
         return $redeemed
@@ -232,36 +221,6 @@ class PartnerPortalController extends Controller
         ActivityLogger::log('voucher.topup_wrong_number', 'voucher', $voucher->id, ['attempt' => $failed], $partner);
 
         return back()->with('status', 'Dikembalikan ke peserta');
-    }
-
-    /**
-     * @return array{0: string, 1: ?Voucher}
-     */
-    private function state(Partner $partner, string $code, ?Voucher $voucher = null): array
-    {
-        $voucher ??= Voucher::where('code', $code)->first();
-        if (! $voucher) {
-            // Kode sudah disiapkan di slot tapi belum diklaim peserta.
-            return [Slot::where('voucher_code', $code)->exists() ? 'not_ready' : 'unknown', null];
-        }
-        // Token, bensin, dan pulsa/kuota tidak ditukar dengan kode di mitra.
-        if ($voucher->type !== 'voucher' || $voucher->isKuota()) {
-            return ['unknown', null];
-        }
-        // Voucher warung yang terbit sebelum akun warung ini dibuat: ambil alih lalu lanjutkan.
-        if ($voucher->partner_id === null && $partner->adoptOutletVouchers() > 0) {
-            $voucher->refresh();
-        }
-        if ($voucher->partner_id !== $partner->id) {
-            return ['not_mine', null];
-        }
-
-        return match ($voucher->status) {
-            'redeemed' => ['redeemed', null],
-            'cancelled' => ['cancelled', null],
-            'sent' => $voucher->isExpired() ? ['expired', null] : ['valid', $voucher],
-            default => ['not_ready', null],
-        };
     }
 
     private function card(Voucher $voucher): array

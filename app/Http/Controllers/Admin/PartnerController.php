@@ -92,6 +92,7 @@ class PartnerController extends Controller
             'rows' => $rows,
             'detail' => $detail,
             'summary' => ['partners' => $rows->count(), 'vouchers' => $rows->sum('count'), 'value' => $rows->sum('value')],
+            'canRedeem' => $request->user()->isSuperAdmin(),
         ]);
     }
 

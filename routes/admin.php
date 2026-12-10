@@ -12,13 +12,14 @@ use App\Http\Controllers\Admin\MasterDataController;
 use App\Http\Controllers\Admin\MysteryGiftController;
 use App\Http\Controllers\Admin\PackCodeController;
 use App\Http\Controllers\Admin\PartnerController;
+use App\Http\Controllers\Admin\PartnerRedemptionController;
 use App\Http\Controllers\Admin\PhotoQueueController;
 use App\Http\Controllers\Admin\RankingController;
 use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\VoucherDispatchController;
-use Illuminate\Http\Request;
 use App\Support\Domains;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -106,6 +107,12 @@ Route::prefix(Domains::prefix('admin'))->name('admin.')->middleware(['auth', 'ad
     Route::get('pembayaran/ekspor', [PartnerController::class, 'export'])->name('pembayaran.ekspor');
     Route::get('mitra/bukti-tukar/{voucher}', [PartnerController::class, 'redemptionProof'])->name('mitra.bukti-tukar');
     Route::get('mitra/bukti-bayar/{payout}', [PartnerController::class, 'payoutProof'])->name('mitra.bukti-bayar');
+
+    // Tukar voucher atas nama mitra, khusus super admin.
+    Route::get('mitra/tukar', [PartnerRedemptionController::class, 'index'])->name('mitra.tukar');
+    Route::post('mitra/tukar/cari', [PartnerRedemptionController::class, 'lookup'])->name('mitra.tukar.cari');
+    Route::post('mitra/tukar/simpan', [PartnerRedemptionController::class, 'redeem'])->name('mitra.tukar.simpan');
+    Route::post('mitra/tukar/{voucher}/batal', [PartnerRedemptionController::class, 'cancel'])->name('mitra.tukar.batal');
 
     // A6 Master data
     Route::get('master-data', [MasterDataController::class, 'index'])->name('master-data');
