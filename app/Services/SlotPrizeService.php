@@ -342,23 +342,25 @@ class SlotPrizeService
     }
 
     /**
-     * Pindahkan kotak satu jenis voucher ke jenis lain (mis. semua Warnet menjadi Rental PS) setelah generator jalan.
-     * Hanya kotak yang belum dipakai, belum dipilih klaim, dan belum terpasang; kode kotak tetap. Jumlah kedua jenis di
-     * master data ikut disesuaikan. Warung yang memilih jenis voucher sendiri dan tidak memilih jenis tujuan dilewati.
-     * Tujuan null = merchandise: kotak menjadi merchandise tanpa kode voucher (sama seperti kotak merchandise dari
-     * generator) dan stok merchandise di Isi papan ikut bertambah.
+     * Ganti isi kotak dari satu isi ke isi lain setelah generator jalan: jenis voucher, 'merch' (merchandise), atau
+     * 'limited' (limited edition), ke segala arah (mis. Warnet ke Rental PS, limited edition ke merchandise).
+     * Hanya kotak yang belum dipakai, belum dipilih klaim, dan belum terpasang; kode kotak tetap, total kotak tetap.
+     * Jumlah jenis voucher di master data dan stok merchandise/limited edition di Isi papan ikut disesuaikan. Tujuan jenis
+     * voucher: warung yang memilih jenis voucher sendiri dan tidak memilih jenis tujuan dilewati.
      *
      * @return array{moved: int, skipped: int, outlets: list<string>}
      */
-    public function moveSlots(VoucherType $from, ?VoucherType $to, ?int $limit = null): array
+    public function moveSlots(VoucherType|string $from, VoucherType|string $to, ?int $limit = null): array
     {
         return DB::transaction(function () use ($from, $to, $limit) {
-            $prize = $to ? (self::PRIZE_BY_FULFILLMENT[$to->fulfillment] ?? 'voucher') : 'merch';
-            $total = Slot::where('voucher_type_id', $from->id)->count();
+            $toType = $to instanceof VoucherType;
+            $prize = $toType ? (self::PRIZE_BY_FULFILLMENT[$to->fulfillment] ?? 'voucher') : $to;
+            $ofFrom = fn ($q) => $from instanceof VoucherType ? $q->where('voucher_type_id', $from->id) : $q->where('prize_type', $from);
+            $total = $ofFrom(Slot::query())->count();
             $allowed = [];
-            $slots = $this->freeSlots()->where('voucher_type_id', $from->id)->with('board.outlet')->orderBy('id')->lockForUpdate()->get()
-                ->filter(function (Slot $slot) use ($to, $prize, &$allowed) {
-                    if (! $to) {
+            $slots = $ofFrom($this->untouchedSlots())->with('board.outlet')->orderBy('id')->lockForUpdate()->get()
+                ->filter(function (Slot $slot) use ($toType, $to, $prize, &$allowed) {
+                    if (! $toType) {
                         return true;
                     }
                     $outletId = $slot->board?->outlet_id;
@@ -367,16 +369,26 @@ class SlotPrizeService
                 })
                 ->when($limit !== null, fn ($c) => $c->take($limit));
 
-            Slot::whereKey($slots->modelKeys())->update($to
-                ? ['voucher_type_id' => $to->id, 'prize_type' => $prize]
-                : ['voucher_type_id' => null, 'prize_type' => 'merch', 'voucher_code' => null]);
-            $moved = $slots->count();
-            VoucherType::whereKey($from->id)->update(['quantity' => max(0, $from->quantity - $moved)]);
-            if ($to) {
-                VoucherType::whereKey($to->id)->update(['quantity' => $to->quantity + $moved]);
+            if ($toType) {
+                Slot::whereKey($slots->modelKeys())->update(['voucher_type_id' => $to->id, 'prize_type' => $prize]);
+                // Kotak merchandise/limited edition tidak punya kode voucher; buat seperti generator.
+                foreach ($slots->whereNull('voucher_code') as $slot) {
+                    $slot->update(['voucher_code' => RewardCreationService::voucherCode()]);
+                }
             } else {
-                // Isi papan mengikuti jumlah merchandise yang ada di papan.
+                Slot::whereKey($slots->modelKeys())->update(['voucher_type_id' => null, 'prize_type' => $prize, 'voucher_code' => null]);
+            }
+            $moved = $slots->count();
+            if ($from instanceof VoucherType) {
+                VoucherType::whereKey($from->id)->update(['quantity' => max(0, $from->quantity - $moved)]);
+            }
+            if ($toType) {
+                VoucherType::whereKey($to->id)->update(['quantity' => $to->quantity + $moved]);
+            }
+            if (! $from instanceof VoucherType || ! $toType) {
+                // Isi papan mengikuti jumlah merchandise dan limited edition yang ada di papan.
                 Setting::put('stock_merch', Slot::where('prize_type', 'merch')->count());
+                Setting::put('stock_limited', Slot::where('prize_type', 'limited')->count());
             }
 
             return [
@@ -390,8 +402,13 @@ class SlotPrizeService
     /** Kotak voucher/token/bensin yang boleh dibagikan ulang: kosong, belum dipilih klaim, dan belum dipasang di papan. */
     public function freeSlots()
     {
+        return $this->untouchedSlots()->whereIn('prize_type', ['voucher', 'token', 'bensin']);
+    }
+
+    /** Kotak apa pun yang masih aman diganti isinya: kosong, belum dipilih klaim, dan belum dipasang di papan. */
+    public function untouchedSlots()
+    {
         return Slot::where('status', 'empty')->whereNull('installed_at')
-            ->whereIn('prize_type', ['voucher', 'token', 'bensin'])
             ->whereNotIn('id', DB::table('claims')->whereNotNull('slot_id')->select('slot_id'));
     }
 

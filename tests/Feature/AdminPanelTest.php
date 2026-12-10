@@ -21,9 +21,9 @@ use App\Models\Slot;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Models\VoucherType;
-use App\Services\RewardCreationService;
 use App\Services\DeviceService;
 use App\Services\PackCodeService;
+use App\Services\RewardCreationService;
 use App\Services\SlotPrizeService;
 use App\Support\ActivityLogger;
 use App\Support\ProgramParameters;
@@ -550,7 +550,7 @@ class AdminPanelTest extends TestCase
 
         // Saklar hanya disimpan di pengaturan: data QR tidak berubah.
         $this->post("/admin/qr-bungkus/warung/{$w07->id}/wajib")->assertSessionHas('status');
-        $this->assertFalse(\App\Services\PackCodeService::requiredAt($w07));
+        $this->assertFalse(PackCodeService::requiredAt($w07));
         $this->assertSame($before, PackCode::orderBy('id')->pluck('status', 'code')->all());
         $this->get('/admin/qr-bungkus')->assertInertia(fn ($page) => $page
             ->where('outlets', fn ($rows) => collect($rows)->firstWhere('id', $w07->id)['qr_required'] === false
@@ -558,7 +558,7 @@ class AdminPanelTest extends TestCase
         $this->assertTrue(ActivityLog::where('action', 'pack.required_toggled')->exists());
 
         $this->post("/admin/qr-bungkus/warung/{$w07->id}/wajib");
-        $this->assertTrue(\App\Services\PackCodeService::requiredAt($w07));
+        $this->assertTrue(PackCodeService::requiredAt($w07));
     }
 
     public function test_super_admin_sets_open_and_edit_access_per_admin_account(): void
@@ -877,6 +877,11 @@ class AdminPanelTest extends TestCase
         $this->put("/admin/mitra/{$partner->id}", ['name' => 'Kopi Baru Sekali', 'whatsapp' => '081299990099', 'type' => 'kuota'])->assertRedirect();
         $this->assertSame(['Kopi Baru Sekali', '081299990099', 'kuota'], array_values($partner->fresh()->only(['name', 'whatsapp', 'type'])));
 
+        // Akun warung: form mengirim jenis "outlet"; tetap tersimpan dan jenisnya tidak berubah.
+        $outletAccount = Partner::create(['name' => 'Akun Lama', 'type' => 'outlet', 'outlet_id' => Outlet::firstOrFail()->id, 'status' => 'active']);
+        $this->put("/admin/mitra/{$outletAccount->id}", ['name' => 'Akun Baru', 'whatsapp' => '081299990098', 'type' => 'outlet'])->assertSessionHasNoErrors();
+        $this->assertSame(['Akun Baru', 'outlet'], array_values($outletAccount->fresh()->only(['name', 'type'])));
+
         // Log: cari lewat label aksi berbahasa Indonesia.
         $this->get('/admin/log?q='.urlencode('mengubah data mitra'))->assertInertia(fn ($page) => $page
             ->where('search', 'mengubah data mitra')
@@ -1175,7 +1180,7 @@ kalimat dua
         $toCount = Slot::where('voucher_type_id', $to->id)->count();
         $codes = Slot::orderBy('id')->pluck('code', 'id')->all();
         $outlets = Outlet::count();
-        $partners = \App\Models\Partner::count();
+        $partners = Partner::count();
         $qr = Outlet::orderBy('id')->pluck('code')->all();
 
         $this->post('/admin/generator/pindahkan', ['from' => $from->id, 'to' => $from->id])->assertSessionHasErrors('to');
@@ -1190,7 +1195,7 @@ kalimat dua
         $this->assertSame($from->id, $used->fresh()->voucher_type_id);
         $this->assertSame($toCount + $fromCount - 2, Slot::where('voucher_type_id', $to->id)->count());
         $this->assertSame($codes, Slot::orderBy('id')->pluck('code', 'id')->all());
-        $this->assertSame([$outlets, $partners, $qr], [Outlet::count(), \App\Models\Partner::count(), Outlet::orderBy('id')->pluck('code')->all()]);
+        $this->assertSame([$outlets, $partners, $qr], [Outlet::count(), Partner::count(), Outlet::orderBy('id')->pluck('code')->all()]);
         // Jumlah di master data ikut.
         $this->assertSame($from->quantity - ($fromCount - 2), $from->fresh()->quantity);
         $this->assertSame($to->quantity + ($fromCount - 2), $to->fresh()->quantity);
@@ -1227,6 +1232,43 @@ kalimat dua
         $this->assertSame($total, Slot::count());
         $this->assertSame($codes, Slot::orderBy('id')->pluck('code', 'id')->all());
         $this->get('/admin/generator')->assertInertia(fn ($page) => $page->where('stock.merch', $merch + 2));
+    }
+
+    public function test_admin_moves_limited_edition_to_merchandise_and_merchandise_to_a_voucher_type(): void
+    {
+        Slot::query()->delete();
+        Setting::put('generator_run_at', null);
+        $this->actingAs($this->admin);
+        $this->post('/admin/generator/jalankan', ['confirm' => true])->assertSessionHasNoErrors();
+        $limited = Slot::where('prize_type', 'limited')->count();
+        $merch = Slot::where('prize_type', 'merch')->count();
+        $total = Slot::count();
+        $codes = Slot::orderBy('id')->pluck('code', 'id')->all();
+        // Satu limited edition sudah terpasang: tidak ikut diganti.
+        $installed = Slot::where('prize_type', 'limited')->firstOrFail();
+        $installed->update(['installed_at' => now()]);
+        $this->assertGreaterThan(1, $limited);
+
+        $this->post('/admin/generator/pindahkan', ['from' => 'limited', 'to' => 'limited'])->assertSessionHasErrors('to');
+        $this->post('/admin/generator/pindahkan', ['from' => 'limited', 'to' => 'merch'])
+            ->assertSessionHas('status', fn ($s) => str_starts_with($s, ($limited - 1).' kotak Limited edition') && str_contains($s, 'Merchandise '.($merch + $limited - 1)));
+        $this->assertSame(1, Slot::where('prize_type', 'limited')->count());
+        $this->assertSame('limited', $installed->fresh()->prize_type);
+        $this->assertSame($merch + $limited - 1, Slot::where('prize_type', 'merch')->count());
+        $this->assertSame([1, $merch + $limited - 1], [(int) Setting::get('stock_limited'), (int) Setting::get('stock_merch')]);
+
+        // Merchandise ke jenis voucher: kotaknya mendapat kode voucher seperti dari generator.
+        $type = VoucherType::where('fulfillment', 'mitra')->firstOrFail();
+        $before = $type->quantity;
+        $this->post('/admin/generator/pindahkan', ['from' => 'merch', 'to' => $type->id, 'count' => 3])->assertSessionHasNoErrors();
+        $this->assertSame($merch + $limited - 4, Slot::where('prize_type', 'merch')->count());
+        $this->assertSame($before + 3, $type->fresh()->quantity);
+        $this->assertSame(0, Slot::where('prize_type', 'voucher')->whereNull('voucher_code')->count());
+
+        // Total dan kode kotak tetap.
+        $this->assertSame($total, Slot::count());
+        $this->assertSame($codes, Slot::orderBy('id')->pluck('code', 'id')->all());
+        $this->get('/admin/generator')->assertInertia(fn ($page) => $page->where('moveTypes.1.id', 'limited')->where('moveTypes.1.movable', 0));
     }
 
     public function test_admin_scanning_outlet_qr_marks_it_tested(): void

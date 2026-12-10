@@ -85,18 +85,15 @@ export default function Generator({
     /** Kotak voucher/token/bensin yang belum dipakai dan bisa dibagikan ulang. */
     freeSlots?: number;
     /** Jenis voucher dengan jumlah kotak di papan dan yang masih bisa dipindah (belum dipakai/dipilih/terpasang). */
-    moveTypes?: { id: number; name: string; quantity: number; on_board: number; movable: number }[];
+    moveTypes?: { id: number | string; name: string; quantity: number; on_board: number; movable: number }[];
 }) {
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [confirm, confirmDialog] = useConfirm();
     // Pindahkan kotak satu jenis ke jenis lain (mis. Warnet ke Rental PS); kosong = semua yang bisa dipindah.
     const move = useForm({ from: '', to: '', count: '' });
     const moveFrom = moveTypes.find((t) => String(t.id) === move.data.from);
-    // Tujuan 'merch' = merchandise (bukan jenis voucher): jumlahnya dari isi papan.
-    const moveTo =
-        move.data.to === 'merch'
-            ? { id: 0, name: 'Merchandise', quantity: stock.merch, on_board: stock.merch, movable: 0 }
-            : moveTypes.find((t) => String(t.id) === move.data.to);
+    // Pilihan berisi merchandise, limited edition, dan tiap jenis voucher; bisa ke segala arah.
+    const moveTo = moveTypes.find((t) => String(t.id) === move.data.to);
     const form = useForm({ confirm: false });
     const total = stock.voucher + stock.merch + stock.limited;
     const voucherDetail = Object.entries(stock.detail)
@@ -155,7 +152,7 @@ export default function Generator({
                             {(
                                 [
                                     ['Voucher', stock.voucher, locked ? 'termasuk token, bensin, kuota' : voucherDetail, 'bg-lime'],
-                                    ['Merchandise', stock.merch, 'dikirim ke alamat peserta', 'bg-[#0b0b0b]'],
+                                    ['Merchandise', stock.merch, 'diambil peserta di warung', 'bg-[#0b0b0b]'],
                                     [
                                         'Limited edition',
                                         stock.limited,
@@ -337,17 +334,18 @@ export default function Generator({
                             )}
 
                             {moveTypes.length > 1 && (
-                                <Card title="Ganti jenis voucher di board">
+                                <Card title="Ganti isi kotak di board">
                                     <p className="text-ink text-[12px]">
-                                        Contoh: semua Warnet diganti menjadi Rental PS. Kode di board tetap sama, hanya benefitnya yang berganti.
+                                        Contoh: semua Warnet diganti menjadi Rental PS, atau limited edition menjadi merchandise. Kode di board dan
+                                        total kotak tetap sama, hanya benefitnya yang berganti.
                                     </p>
                                     <div className="mt-3 space-y-3">
                                         <label className="block text-[12px] font-bold">
-                                            1. Jenis voucher yang diganti
+                                            1. Isi yang diganti
                                             <SelectInput
                                                 value={move.data.from}
                                                 onChange={(v) => move.setData('from', v)}
-                                                placeholder="Pilih jenis, mis. Warnet"
+                                                placeholder="Pilih, mis. Warnet atau Limited edition"
                                                 options={moveTypes.filter((t) => t.movable > 0).map((t) => ({ value: String(t.id), label: t.name }))}
                                                 className="mt-1"
                                             />
@@ -357,13 +355,10 @@ export default function Generator({
                                             <SelectInput
                                                 value={move.data.to}
                                                 onChange={(v) => move.setData('to', v)}
-                                                placeholder="Pilih jenis, mis. Rental PS"
-                                                options={[
-                                                    { value: 'merch', label: 'Merchandise (barang, dikirim ke alamat peserta)' },
-                                                    ...moveTypes
-                                                        .filter((t) => String(t.id) !== move.data.from)
-                                                        .map((t) => ({ value: String(t.id), label: t.name })),
-                                                ]}
+                                                placeholder="Pilih, mis. Rental PS atau Merchandise"
+                                                options={moveTypes
+                                                    .filter((t) => String(t.id) !== move.data.from)
+                                                    .map((t) => ({ value: String(t.id), label: t.name }))}
                                                 className="mt-1"
                                             />
                                         </label>
@@ -420,7 +415,7 @@ export default function Generator({
                                             })
                                         }
                                     >
-                                        Ganti jenis voucher
+                                        Ganti isi kotak
                                     </Btn>
                                 </Card>
                             )}

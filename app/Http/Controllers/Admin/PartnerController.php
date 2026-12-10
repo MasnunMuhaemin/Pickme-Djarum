@@ -223,7 +223,8 @@ class PartnerController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:80'],
             'whatsapp' => ['required', 'regex:/^08[0-9]{8,11}$/'],
-            'type' => [Rule::requiredIf($partner->type !== 'outlet'), 'nullable', Rule::in(['umum', 'kuota'])],
+            // Akun warung tidak punya pilihan jenis; form tetap mengirim jenisnya ("outlet"), jadi diabaikan.
+            'type' => $partner->type === 'outlet' ? ['nullable'] : ['required', Rule::in(['umum', 'kuota'])],
             'address' => ['nullable', 'string', 'max:160'],
             'maps_url' => ['nullable', 'url:https', 'max:500', 'regex:/^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|(www\.)?google\.[a-z.]+\/maps)/'],
             'location' => ['nullable', 'string', 'max:500', function ($attribute, $value, $fail) {

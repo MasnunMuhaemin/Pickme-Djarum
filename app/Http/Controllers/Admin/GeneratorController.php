@@ -121,46 +121,58 @@ class GeneratorController extends Controller
             .' Export dan cetak ulang kode untuk board: '.implode(', ', $result['outlets']).'.');
     }
 
-    /** Pindahkan kotak satu jenis voucher ke jenis lain (mis. Warnet ke Rental PS); kode kotak tidak berubah. */
+    /** Isi kotak di luar jenis voucher yang bisa diganti dan dijadikan tujuan. */
+    private const MOVE_KINDS = ['merch' => 'Merchandise', 'limited' => 'Limited edition'];
+
+    /** Ganti isi kotak (jenis voucher, merchandise, atau limited edition) ke isi lain; kode kotak tidak berubah. */
     public function move(Request $request): RedirectResponse
     {
         if (! $this->locked()) {
             return back()->withErrors(['move' => 'Jalankan generator dulu; sebelum itu cukup ubah jumlah di Master data.']);
         }
-        // Tujuan: jenis voucher lain, atau 'merch' untuk merchandise.
-        $toMerch = $request->input('to') === 'merch';
+        $kind = function ($attribute, $value, $fail) {
+            if (! isset(self::MOVE_KINDS[$value]) && ! VoucherType::whereKey((int) $value)->exists()) {
+                $fail('Pilih isi kotak dari daftar.');
+            }
+        };
         $data = $request->validate([
-            'from' => ['required', 'integer', 'exists:voucher_types,id'],
-            'to' => $toMerch ? ['required'] : ['required', 'integer', 'exists:voucher_types,id', 'different:from'],
+            'from' => ['required', $kind],
+            'to' => ['required', 'different:from', $kind],
             'count' => ['nullable', 'integer', 'min:1'],
-        ], ['to.different' => 'Pilih jenis tujuan yang berbeda.', 'to.required' => 'Pilih tujuannya.']);
-        $from = VoucherType::findOrFail($data['from']);
-        $to = $toMerch ? null : VoucherType::findOrFail($data['to']);
-        $toName = $to?->name ?? 'Merchandise';
-        $result = $this->prizes->moveSlots($from, $to, $data['count'] ?? null);
-        ActivityLogger::log('generator.move', 'settings', null, ['from' => $from->name, 'to' => $toName, ...$result], $request->user());
-        if ($result['moved'] === 0) {
-            return back()->withErrors(['move' => "Tidak ada kotak {$from->name} yang bisa dipindah (semua sudah dipakai, dipilih klaim, atau terpasang)."]);
-        }
-        $from->refresh();
-        $toCount = $to ? $to->fresh()->quantity : Slot::where('prize_type', 'merch')->count();
-        $skipped = $result['skipped'] ? " {$result['skipped']} kotak tidak dipindah (sudah dipakai, dipilih klaim, terpasang, atau di luar jumlah)." : '';
+        ], ['to.different' => 'Pilih tujuan yang berbeda.', 'to.required' => 'Pilih tujuannya.', 'from.required' => 'Pilih isi yang diganti.']);
+        $resolve = fn ($v) => isset(self::MOVE_KINDS[$v]) ? $v : VoucherType::findOrFail((int) $v);
+        $name = fn ($k) => $k instanceof VoucherType ? $k->name : self::MOVE_KINDS[$k];
+        $count = fn ($k) => $k instanceof VoucherType ? $k->fresh()->quantity : Slot::where('prize_type', $k)->count();
+        [$from, $to] = [$resolve($data['from']), $resolve($data['to'])];
 
-        return back()->with('status', "{$result['moved']} kotak {$from->name} dipindah ke {$toName}. Jumlah sekarang: {$from->name} {$from->quantity}, {$toName} {$toCount}.{$skipped} Board yang berubah: ".implode(', ', $result['outlets']).'.');
+        $result = $this->prizes->moveSlots($from, $to, $data['count'] ?? null);
+        ActivityLogger::log('generator.move', 'settings', null, ['from' => $name($from), 'to' => $name($to), ...$result], $request->user());
+        if ($result['moved'] === 0) {
+            return back()->withErrors(['move' => "Tidak ada kotak {$name($from)} yang bisa diganti (semua sudah dipakai, dipilih klaim, atau terpasang)."]);
+        }
+        $skipped = $result['skipped'] ? " {$result['skipped']} kotak tidak diganti (sudah dipakai, dipilih klaim, terpasang, atau di luar jumlah)." : '';
+
+        return back()->with('status', "{$result['moved']} kotak {$name($from)} dipindah ke {$name($to)}. Jumlah sekarang: {$name($from)} {$count($from)}, {$name($to)} {$count($to)}.{$skipped} Board yang berubah: ".implode(', ', $result['outlets']).'.');
     }
 
+    /** Pilihan isi kotak untuk kartu Ganti isi: merchandise, limited edition, lalu tiap jenis voucher. */
     private function moveTypes(): array
     {
         $onBoard = $this->prizes->onBoard();
-        $movable = $this->prizes->freeSlots()->whereNotNull('voucher_type_id')->selectRaw('voucher_type_id, count(*) as n')->groupBy('voucher_type_id')->pluck('n', 'voucher_type_id');
+        $movable = $this->prizes->untouchedSlots()->whereNotNull('voucher_type_id')->selectRaw('voucher_type_id, count(*) as n')->groupBy('voucher_type_id')->pluck('n', 'voucher_type_id');
+        $kinds = collect(self::MOVE_KINDS)->map(function ($label, $key) {
+            $n = Slot::where('prize_type', $key)->count();
 
-        return VoucherType::with('partner')->orderBy('name')->get()->map(fn (VoucherType $t) => [
+            return ['id' => $key, 'name' => $label, 'quantity' => $n, 'on_board' => $n, 'movable' => $this->prizes->untouchedSlots()->where('prize_type', $key)->count()];
+        })->values();
+
+        return $kinds->concat(VoucherType::with('partner')->orderBy('name')->get()->map(fn (VoucherType $t) => [
             'id' => $t->id,
             'name' => $t->name.($t->partner?->name ? " · {$t->partner->name}" : ($t->partner_label ? " · {$t->partner_label}" : '')),
             'quantity' => $t->quantity,
             'on_board' => (int) ($onBoard[$t->id] ?? 0),
             'movable' => (int) ($movable[$t->id] ?? 0),
-        ])->all();
+        ]))->all();
     }
 
     /** Jenis voucher yang kotaknya di papan masih kurang dari jumlah di master data. */
