@@ -233,6 +233,45 @@ class CustomerFlowTest extends TestCase
         );
     }
 
+    public function test_photo_drafts_can_be_finished_after_scan_and_become_two_caps(): void
+    {
+        $participant = $this->readyParticipant();
+        $outlet = Outlet::where('code', 'W07')->firstOrFail();
+        $service = app(SlotAssignmentService::class);
+        $drafts = collect([1, 2])->map(function (int $i) use ($participant, $outlet, $service) {
+            $claim = $service->createClaim($participant, $outlet);
+            $claim->photo()->create(['path' => "claims/{$claim->id}.jpg", 'perceptual_hash' => str_repeat((string) $i, 16), 'brightness' => 120]);
+
+            return $claim;
+        });
+
+        // Seperti kasus production: dua foto tersimpan, belum dapat kotak, tidak memakan batas harian.
+        $this->assertSame(0, Participant::claimsTodayOf($participant->id));
+
+        foreach ([1, 2] as $round) {
+            // Scan QR papan warung: sistem mendeteksi draf berfoto dan membuka papan, bukan kamera foto.
+            $this->post('/participant/scan', ['code' => 'W07'])->assertRedirect('/participant/foto?outlet=W07');
+            $this->get('/participant/foto')->assertRedirect('/participant/slot');
+            $this->get('/participant/slot')->assertInertia(fn ($page) => $page
+                ->component('participant/slot')
+                ->has('claim.slot.position')
+            );
+
+            $claim = $participant->claims()->where('status', 'draft')->latest()->with('slot')->firstOrFail();
+            $slotCode = $claim->slot->code;
+            $this->post('/participant/slot', ['code' => $slotCode])->assertRedirect('/participant/klaim/berhasil');
+
+            $this->assertSame($round, $participant->fresh()->caps);
+            $this->assertSame('approved', $claim->fresh()->status);
+            $this->assertSame($slotCode, $claim->fresh()->slot->code);
+        }
+
+        $this->assertSame(2, Participant::claimsTodayOf($participant->id));
+        $this->assertSame(2, $participant->claims()->where('status', 'approved')->count());
+        // Kode klaim draf lama tidak berubah.
+        $this->assertEqualsCanonicalizing($drafts->pluck('claim_code')->all(), $participant->claims()->pluck('claim_code')->all());
+    }
+
     public function test_forms_are_rate_limited(): void
     {
         // Form masuk: 20 kiriman per menit per jaringan, lalu ditahan dengan pesan (bukan halaman error).
