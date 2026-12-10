@@ -58,6 +58,10 @@ class ClaimController extends Controller
             return to_route('participant.home')->withErrors(['limit' => 'Batas klaim hari ini tercapai.']);
         }
         $outlet = Outlet::with('board')->where('code', $this->outletCode($request))->first();
+        // Foto sudah terkirim tapi klaim belum dapat kotak (mis. benefit yang dibuka habis): lanjutkan klaim itu.
+        if ($outlet && $this->participant($request)->claims()->where('status', 'draft')->whereNull('slot_id')->where('outlet_id', $outlet->id)->whereHas('photo')->exists()) {
+            return to_route('participant.slot');
+        }
         if ($outlet && ! $outlet->board->slots()->where('status', 'empty')->exists()) {
             return to_route('participant.home')->withErrors(['full' => 'Kartu di warung ini sudah habis. Coba klaim di warung lain.']);
         }

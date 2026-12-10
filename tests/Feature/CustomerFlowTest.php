@@ -217,6 +217,22 @@ class CustomerFlowTest extends TestCase
         $this->get('/participant/foto')->assertOk();
     }
 
+    public function test_claim_with_photo_but_no_slot_resumes_without_a_new_photo(): void
+    {
+        $participant = $this->readyParticipant();
+        $outlet = Outlet::where('code', 'W07')->firstOrFail();
+        $claim = app(SlotAssignmentService::class)->createClaim($participant, $outlet);
+        $claim->photo()->create(['path' => "claims/{$claim->id}.jpg", 'perceptual_hash' => '0000000000000000', 'brightness' => 120]);
+
+        // Foto sudah terkirim: peserta diarahkan ke papan, bukan memfoto ulang dan memakai QR bungkus baru.
+        $this->get('/participant/foto')->assertRedirect('/participant/slot');
+        $this->get('/participant/slot')->assertOk()->assertInertia(fn ($page) => $page
+            ->component('participant/slot')
+            ->where('claim.id', $claim->id)
+            ->has('claim.slot.position')
+        );
+    }
+
     public function test_forms_are_rate_limited(): void
     {
         // Form masuk: 20 kiriman per menit per jaringan, lalu ditahan dengan pesan (bukan halaman error).
