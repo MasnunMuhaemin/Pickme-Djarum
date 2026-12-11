@@ -8,6 +8,7 @@ use App\Support\ActivityLogger;
 use App\Support\AdminQueues;
 use App\Support\ExportGuard;
 use App\Support\Mask;
+use App\Support\Waktu;
 use App\Support\WaTemplates;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -52,7 +53,7 @@ class VoucherDispatchController extends Controller
                 'kind' => $kind,
                 'value' => $value,
                 'code' => $v->code,
-                'sent_at' => $v->sent_at?->format('d M H:i'),
+                'sent_at' => Waktu::wib($v->sent_at, 'd M H:i'),
                 'message' => $message,
                 'wa' => Mask::waLink($participant?->whatsapp, $message),
             ];
@@ -124,8 +125,8 @@ class VoucherDispatchController extends Controller
                         $v->id, $v->code, $v->claim_id, $v->claim?->claim_code, $v->claim?->participant_id,
                         $v->claim?->participant?->name, $v->claim?->outlet_id, $v->partner_id,
                         $v->partner?->name ?? $v->voucherType?->partner_label, $v->voucherType?->name ?? $v->type,
-                        $v->amount(), $v->status, $v->sent_at?->format('Y-m-d H:i'),
-                        $v->redeemed_at?->format('Y-m-d H:i'), $v->proof_path ? 'Ada' : 'Tidak ada',
+                        $v->amount(), $v->status, Waktu::wib($v->sent_at, 'Y-m-d H:i'),
+                        Waktu::wib($v->redeemed_at, 'Y-m-d H:i'), $v->proof_path ? 'Ada' : 'Tidak ada',
                     ]);
                 }
             });

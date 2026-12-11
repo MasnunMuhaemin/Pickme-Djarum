@@ -8,6 +8,7 @@ use App\Models\Outlet;
 use App\Support\ActivityLogger;
 use App\Support\ClaimFlags;
 use App\Support\Mask;
+use App\Support\Waktu;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -78,8 +79,8 @@ class PhotoQueueController extends Controller
             'claim_code' => $claim->claim_code,
             'status' => $claim->status,
             'outlet' => $claim->outlet ? "{$claim->outlet->code} · {$claim->outlet->name}" : null,
-            'time' => $claim->submitted_at?->format('H:i:s'),
-            'date' => $claim->submitted_at?->translatedFormat('d M Y'),
+            'time' => Waktu::wib($claim->submitted_at, 'H:i:s'),
+            'date' => Waktu::wib($claim->submitted_at, 'd M Y'),
             'photo_url' => $claim->photo ? route('admin.antrean-foto.foto', $claim) : null,
             'participant' => $participant?->name ?? '-',
             'participant_id' => $claim->participant_id,
@@ -99,10 +100,10 @@ class PhotoQueueController extends Controller
             'voucher_code' => $claim->voucher?->code,
             // Detail penukaran: mitra, waktu, dan bukti foto dari voucher (berbeda dengan foto bungkus).
             'redeemed_by' => $claim->voucher?->partner?->name ?? $claim->voucher?->voucherType?->partner_label,
-            'redeemed_at' => $claim->voucher?->redeemed_at?->format('d M Y H:i'),
+            'redeemed_at' => Waktu::wib($claim->voucher?->redeemed_at, 'd M Y H:i'),
             'proof_url' => $claim->voucher?->proof_path ? route('admin.mitra.bukti-tukar', $claim->voucher) : null,
             'reject_reason' => $claim->reject_reason,
-            'rejected_at' => $claim->rejected_at?->format('d M Y H:i'),
+            'rejected_at' => Waktu::wib($claim->rejected_at, 'd M Y H:i'),
         ];
     }
 }

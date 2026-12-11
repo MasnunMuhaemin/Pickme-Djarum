@@ -11,7 +11,7 @@ use App\Services\RewardCreationService;
 use App\Services\VoucherRedemptionService;
 use App\Support\ActivityLogger;
 use App\Support\RewardPresenter;
-use Carbon\CarbonInterface;
+use App\Support\Waktu;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -152,9 +152,9 @@ class PartnerRedemptionController extends Controller
     private function card(Voucher $voucher): array
     {
         $canCancel = $voucher->status === 'redeemed' && ! $voucher->isKuota()
-            && ! PartnerPayout::where('partner_id', $voucher->partner_id)
-                ->whereDate('week_start', $voucher->redeemed_at?->copy()->startOfWeek(CarbonInterface::MONDAY))
-                ->exists();
+            && ! ($voucher->redeemed_at && PartnerPayout::where('partner_id', $voucher->partner_id)
+                ->whereDate('week_start', Waktu::startOfWeek($voucher->redeemed_at)->toDateString())
+                ->exists());
 
         return [
             'id' => $voucher->id,
@@ -165,7 +165,7 @@ class PartnerRedemptionController extends Controller
             'name' => $voucher->voucherType?->name ?? 'Voucher',
             'value' => RewardPresenter::rupiah($voucher->amount()),
             'holder' => str($voucher->claim?->participant?->name ?? '-')->trim()->before(' ')->value() ?: '-',
-            'redeemed_at' => $voucher->redeemed_at?->format('d/m/Y H:i'),
+            'redeemed_at' => Waktu::wib($voucher->redeemed_at),
             'proof_url' => $voucher->proof_path ? route('admin.mitra.bukti-tukar', $voucher) : null,
             'can_cancel' => $canCancel,
         ];

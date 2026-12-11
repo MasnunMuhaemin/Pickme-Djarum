@@ -10,6 +10,7 @@ use App\Models\Participant;
 use App\Models\Partner;
 use App\Models\Slot;
 use App\Support\ExportGuard;
+use App\Support\Waktu;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -90,7 +91,7 @@ class MapController extends Controller
                 fputcsv($out, ['Warung (klaim berhasil)', "{$o->code} · {$o->name}", $byOutlet[$o->id] ?? 0]);
             }
             fclose($out);
-        }, 'sebaran-peserta-'.now()->format('Ymd-His').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }, 'sebaran-peserta-'.Waktu::wib(now(), 'Ymd-His').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     /** @return array<int, int> outlet_id => jumlah peserta unik dengan klaim berhasil. */

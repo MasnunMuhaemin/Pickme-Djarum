@@ -14,6 +14,7 @@ use App\Models\Voucher;
 use App\Support\ActivityLogger;
 use App\Support\ClaimFlags;
 use App\Support\ExportGuard;
+use App\Support\Waktu;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -183,7 +184,7 @@ class ActivityLogController extends Controller
                 }
             });
             fclose($out);
-        }, 'log-aktivitas-'.now()->format('Ymd-His').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }, 'log-aktivitas-'.Waktu::wib(now(), 'Ymd-His').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     /** @param  Collection<int, ActivityLog>  $logs */
@@ -223,8 +224,8 @@ class ActivityLogController extends Controller
 
             return [
                 'id' => $log->id,
-                'at' => $log->created_at?->format('d M H:i'),
-                'at_full' => $log->created_at?->format('Y-m-d H:i:s'),
+                'at' => Waktu::wib($log->created_at, 'd M H:i'),
+                'at_full' => Waktu::wib($log->created_at, 'Y-m-d H:i:s'),
                 'actor' => trim($actor),
                 'actor_type' => $log->actor_type,
                 'action' => self::ACTIONS[$log->action] ?? $log->action,

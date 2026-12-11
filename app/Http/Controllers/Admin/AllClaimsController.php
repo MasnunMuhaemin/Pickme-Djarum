@@ -12,6 +12,7 @@ use App\Models\Voucher;
 use App\Support\ClaimFlags;
 use App\Support\ExportGuard;
 use App\Support\Mask;
+use App\Support\Waktu;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -67,7 +68,7 @@ class AllClaimsController extends Controller
         return [
             'id' => $c->id,
             'code' => $c->claim_code,
-            'at' => ($c->submitted_at ?? $c->created_at)?->format('d/m/Y H:i'),
+            'at' => Waktu::wib($c->submitted_at ?? $c->created_at),
             'participant_id' => $c->participant_id,
             'participant' => $c->participant?->name ?? '-',
             'whatsapp' => Mask::forAdmin($c->participant?->whatsapp),
@@ -89,7 +90,7 @@ class AllClaimsController extends Controller
             'flags' => ClaimFlags::labels($c->flags()),
             'partner_id' => $c->voucher?->partner_id,
             'partner' => $c->voucher?->partner?->name ?? $c->voucher?->voucherType?->partner_label,
-            'redeemed_at' => $c->voucher?->redeemed_at?->format('d/m/Y H:i'),
+            'redeemed_at' => Waktu::wib($c->voucher?->redeemed_at),
             'photo_url' => $c->photo ? route('admin.antrean-foto.foto', $c) : null,
             'proof_url' => $c->voucher?->proof_path ? route('admin.mitra.bukti-tukar', $c->voucher) : null,
         ];
@@ -108,13 +109,13 @@ class AllClaimsController extends Controller
             $this->sorted($this->filtered($request), $request)->chunk(500, function ($claims) use ($out) {
                 foreach ($claims as $c) {
                     fputcsv($out, [
-                        $c->id, $c->claim_code, ($c->submitted_at ?? $c->created_at)?->format('Y-m-d H:i'),
+                        $c->id, $c->claim_code, Waktu::wib($c->submitted_at ?? $c->created_at, 'Y-m-d H:i'),
                         $c->participant_id, $c->participant?->name, $c->participant?->whatsapp,
                         $c->outlet_id, $c->outlet?->code, $c->slot?->position, $c->packCode?->code,
                         $c->voucher?->voucherType?->name ?? $c->voucher?->type ?? 'Merchandise',
                         $c->voucher?->amount(), $c->voucher?->code, $c->status,
                         implode('; ', ClaimFlags::labels($c->flags())), $c->voucher?->partner_id,
-                        $c->voucher?->partner?->name, $c->voucher?->redeemed_at?->format('Y-m-d H:i'),
+                        $c->voucher?->partner?->name, Waktu::wib($c->voucher?->redeemed_at, 'Y-m-d H:i'),
                         $c->photo ? 'Ada' : 'Tidak ada', $c->voucher?->proof_path ? 'Ada' : 'Tidak ada',
                     ]);
                 }
@@ -161,7 +162,7 @@ class AllClaimsController extends Controller
             ->when($request->query('hadiah'), fn ($query, $kind) => $kind === 'voucher'
                 ? $query->whereHas('voucher')
                 : $query->whereHas('gifts', fn ($g) => $g->where('type', $kind)))
-            ->when($from, fn ($query) => $query->whereDate('submitted_at', '>=', $from))
-            ->when($to, fn ($query) => $query->whereDate('submitted_at', '<=', $to));
+            ->when($from, fn ($query) => $query->where('submitted_at', '>=', Waktu::dayStart($from)))
+            ->when($to, fn ($query) => $query->where('submitted_at', '<=', Waktu::dayEnd($to)));
     }
 }

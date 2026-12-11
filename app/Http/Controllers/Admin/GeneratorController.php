@@ -10,6 +10,7 @@ use App\Models\Slot;
 use App\Models\VoucherType;
 use App\Services\SlotPrizeService;
 use App\Support\ActivityLogger;
+use App\Support\Waktu;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -80,7 +81,7 @@ class GeneratorController extends Controller
 
         $created = DB::transaction(function () use ($request) {
             $created = $this->prizes->fillEmptyBoards();
-            Setting::put('generator_run_at', now()->format('d/m/Y H:i'));
+            Setting::put('generator_run_at', Waktu::wib(now()));
             ActivityLogger::log('generator.run', 'settings', null, ['slots' => $created], $request->user());
 
             return $created;

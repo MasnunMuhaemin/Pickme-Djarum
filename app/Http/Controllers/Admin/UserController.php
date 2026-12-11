@@ -16,8 +16,9 @@ use App\Support\AdminAccess;
 use App\Support\ClaimFlags;
 use App\Support\ExportGuard;
 use App\Support\Mask;
-use App\Support\WaTemplates;
 use App\Support\Pin;
+use App\Support\Waktu;
+use App\Support\WaTemplates;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -68,7 +69,7 @@ class UserController extends Controller
                 'role' => $u->role,
                 'role_label' => User::ROLES[$u->role] ?? User::ROLES[User::ROLE_VIEWER],
                 'access' => AdminAccess::of($u),
-                'created' => $u->created_at?->translatedFormat('d M Y'),
+                'created' => Waktu::wib($u->created_at, 'd M Y'),
             ]),
             'participants' => collect($participants->items())->map(fn (Participant $p) => $this->participantRow(
                 $p, $request, isset($requested[$p->id]) && (! isset($resetDone[$p->id]) || $requested[$p->id] > $resetDone[$p->id]),
@@ -139,7 +140,7 @@ class UserController extends Controller
                 // Lokasi HP saat daftar dan masuk (10 terakhir); tanpa lokasi bila izin ditolak.
                 'locations' => (clone $events)->whereIn('event_type', ['register', 'login'])->latest('id')->limit(10)->get()
                     ->map(fn (DeviceEvent $e) => [
-                        'at' => $e->occurred_at?->format('d/m/Y H:i'),
+                        'at' => Waktu::wib($e->occurred_at),
                         'type' => $e->event_type === 'register' ? 'Daftar' : 'Masuk',
                         'lat' => $e->lat !== null ? (float) $e->lat : null,
                         'lng' => $e->lng !== null ? (float) $e->lng : null,
@@ -147,7 +148,7 @@ class UserController extends Controller
                     ]),
                 'device_ids' => (clone $events)->where('device_id', '!=', 'unknown-device')->distinct()->count('device_id'),
                 'browsers' => (clone $events)->whereNotNull('browser_fp')->distinct()->count('browser_fp'),
-                'last_seen' => (clone $events)->max('occurred_at') ? Carbon::parse((clone $events)->max('occurred_at'))->format('d/m/Y H:i') : null,
+                'last_seen' => (clone $events)->max('occurred_at') ? Waktu::wib(Carbon::parse((clone $events)->max('occurred_at'))) : null,
                 'linked' => collect($linked)->map(fn (array $link, int $id) => [
                     'id' => $id,
                     'name' => $others[$id]?->name ?? 'Peserta',
@@ -169,7 +170,7 @@ class UserController extends Controller
                     'outlet' => $c->outlet ? "{$c->outlet->code} · {$c->outlet->name}" : null,
                     'outlet_code' => $c->outlet?->code,
                     'slot' => $c->slot?->position,
-                    'at' => ($c->submitted_at ?? $c->created_at)?->format('d/m/Y H:i'),
+                    'at' => Waktu::wib($c->submitted_at ?? $c->created_at),
                     'status' => $c->status,
                     'flags' => ClaimFlags::labels($c->flags()),
                     'reward' => $c->voucher
@@ -181,7 +182,7 @@ class UserController extends Controller
                         },
                     'voucher_code' => $c->voucher?->code,
                     'partner' => $c->voucher?->partner?->name,
-                    'redeemed_at' => $c->voucher?->redeemed_at?->format('d/m/Y H:i'),
+                    'redeemed_at' => Waktu::wib($c->voucher?->redeemed_at),
                     // Foto bukti yang diunggah mitra saat menukar voucher (lewat rute admin, tidak publik).
                     'proof_url' => $c->voucher?->proof_path ? route('admin.mitra.bukti-tukar', $c->voucher) : null,
                     'redemption' => $c->voucher
@@ -227,8 +228,8 @@ class UserController extends Controller
             'wa' => $request->user()->canViewFullWhatsapp() ? Mask::waLink($p->whatsapp, "Halo {$p->name}, ini admin PICKME.") : null,
             'caps' => $p->caps,
             'claims' => $p->claims_count,
-            'registered' => ($p->registered_at ?? $p->created_at)?->translatedFormat('d M Y'),
-            'blocked' => $p->blocked_at?->translatedFormat('d M Y H:i'),
+            'registered' => Waktu::wib($p->registered_at ?? $p->created_at, 'd M Y'),
+            'blocked' => Waktu::wib($p->blocked_at, 'd M Y H:i'),
             'blocked_reason' => $p->blocked_reason,
             'has_device' => $p->fingerprint !== null,
             'pin_requested' => $pinRequested,
@@ -433,8 +434,8 @@ class UserController extends Controller
                         $p->is_student ? 'Ya' : 'Tidak',
                         $p->consents->firstWhere('is_required_accepted', true) ? 'Ya' : 'Tidak',
                         $p->consents->firstWhere('is_optional_accepted', true) ? 'Ya' : 'Tidak',
-                        ($p->registered_at ?? $p->created_at)?->format('Y-m-d H:i'),
-                        $p->claims()->count(), $p->caps, $p->blocked_at ? 'Diblokir' : 'Aktif', $p->created_at?->format('Y-m-d H:i'),
+                        Waktu::wib($p->registered_at ?? $p->created_at, 'Y-m-d H:i'),
+                        $p->claims()->count(), $p->caps, $p->blocked_at ? 'Diblokir' : 'Aktif', Waktu::wib($p->created_at, 'Y-m-d H:i'),
                         $shared->has($p->id) ? 'Ya' : 'Tidak',
                     ]);
                 }

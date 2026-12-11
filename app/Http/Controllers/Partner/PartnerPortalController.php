@@ -11,6 +11,7 @@ use App\Services\RewardCreationService;
 use App\Services\VoucherRedemptionService;
 use App\Support\ActivityLogger;
 use App\Support\RewardPresenter;
+use App\Support\Waktu;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Http\RedirectResponse;
@@ -94,7 +95,7 @@ class PartnerPortalController extends Controller
         return $voucher
             ? Inertia::render('partner/foto', [
                 'voucher' => $this->card($voucher),
-                'openedAt' => now()->format('d/m/Y H:i:s'),
+                'openedAt' => Waktu::wib(now(), 'd/m/Y H:i:s'),
                 'adminWhatsapp' => config('participant.admin_whatsapp'),
             ])
             : to_route('mitra.cek');
@@ -129,9 +130,9 @@ class PartnerPortalController extends Controller
     public function recap(Request $request): Response
     {
         $partner = $this->partner($request);
-        $thisWeek = CarbonImmutable::now()->startOfWeek(CarbonInterface::MONDAY);
+        $thisWeek = Waktu::startOfWeek();
         $firstRedeemed = Voucher::where('partner_id', $partner->id)->min('redeemed_at');
-        $start = (collect([$partner->created_at, $firstRedeemed])->filter()->map(fn ($d) => CarbonImmutable::parse($d))->min() ?? $thisWeek)
+        $start = (collect([$partner->created_at, $firstRedeemed])->filter()->map(fn ($d) => CarbonImmutable::parse($d)->setTimezone(Waktu::TZ))->min() ?? $thisWeek)
             ->startOfWeek(CarbonInterface::MONDAY);
         // shortcut: dua query per minggu, dibatasi 52 minggu; hitung sekali per minggu (group by) bila program lebih dari setahun.
         $weeks = max(3, min(52, (int) round($start->diffInWeeks($thisWeek))));
@@ -145,7 +146,7 @@ class PartnerPortalController extends Controller
     public function weekDetail(Request $request, string $week): Response
     {
         $partner = $this->partner($request);
-        $start = CarbonImmutable::parse($week)->startOfWeek(CarbonInterface::MONDAY);
+        $start = CarbonImmutable::parse($week, Waktu::TZ)->startOfWeek(CarbonInterface::MONDAY);
         $rows = $this->redemptions($partner, $start, $start->addWeek());
 
         return Inertia::render('partner/rekap-minggu', [
@@ -166,9 +167,9 @@ class PartnerPortalController extends Controller
                 ...$this->card($voucher),
                 // Nama voucher seperti di desain: nama mitra penukar (mis. Kopi Groei), bukan kategori jenis voucher.
                 'voucher_name' => $voucher->partner?->name ?? $voucher->voucherType?->name ?? '-',
-                'redeemed_at' => $voucher->redeemed_at?->format('d/m/Y H:i').' WIB',
+                'redeemed_at' => Waktu::wib($voucher->redeemed_at).' WIB',
                 // Tombol kembali ke rincian minggu tempat penukaran ini.
-                'week' => $voucher->redeemed_at?->startOfWeek(CarbonInterface::MONDAY)->toDateString(),
+                'week' => Waktu::startOfWeek($voucher->redeemed_at)->toDateString(),
                 'status_label' => $voucher->isKuota() ? 'Top up selesai' : 'Ditukar',
                 'photo_url' => $voucher->proof_path ? route('mitra.bukti', $voucher->code) : null,
                 'kuota' => $voucher->isKuota(),
@@ -247,9 +248,9 @@ class PartnerPortalController extends Controller
     private function week(Partner $partner, CarbonImmutable $start): array
     {
         $vouchers = $this->redeemedBetween($partner, $start, $start->addWeek());
-        $payout = PartnerPayout::where('partner_id', $partner->id)->whereDate('week_start', $start)->first();
-        $isCurrent = $start->equalTo(CarbonImmutable::now()->startOfWeek(CarbonInterface::MONDAY));
-        $weeksAgo = (int) round($start->diffInWeeks(CarbonImmutable::now()->startOfWeek(CarbonInterface::MONDAY)));
+        $payout = PartnerPayout::where('partner_id', $partner->id)->whereDate('week_start', $start->toDateString())->first();
+        $isCurrent = $start->equalTo(Waktu::startOfWeek());
+        $weeksAgo = (int) round($start->diffInWeeks(Waktu::startOfWeek()));
 
         return [
             'key' => $start->toDateString(),
@@ -271,18 +272,22 @@ class PartnerPortalController extends Controller
 
     private function redemptions(Partner $partner, CarbonImmutable $from, CarbonImmutable $to): array
     {
-        return $this->redeemedBetween($partner, $from, $to)->sortByDesc('redeemed_at')->values()->map(fn (Voucher $v) => [
-            ...$this->card($v),
-            'at' => $this->day($v->redeemed_at).' '.$v->redeemed_at->format('H:i'),
-            'has_photo' => (bool) $v->proof_path,
-            'kuota' => $v->isKuota(),
-        ])->all();
+        return $this->redeemedBetween($partner, $from, $to)->sortByDesc('redeemed_at')->values()->map(function (Voucher $v) {
+            $at = $v->redeemed_at->copy()->setTimezone(Waktu::TZ);
+
+            return [
+                ...$this->card($v),
+                'at' => $this->day($at).' '.$at->format('H:i'),
+                'has_photo' => (bool) $v->proof_path,
+                'kuota' => $v->isKuota(),
+            ];
+        })->all();
     }
 
     private function redeemedBetween(Partner $partner, CarbonInterface $from, CarbonInterface $to)
     {
         return Voucher::with(['voucherType', 'claim.participant'])->where('partner_id', $partner->id)->whereNotNull('redeemed_at')
-            ->where('redeemed_at', '>=', $from)->where('redeemed_at', '<', $to)->get();
+            ->where('redeemed_at', '>=', $from->copy()->utc())->where('redeemed_at', '<', $to->copy()->utc())->get();
     }
 
     private function day(CarbonInterface $date): string

@@ -18,6 +18,7 @@ use App\Services\PhotoService;
 use App\Services\RewardCreationService;
 use App\Services\SlotAssignmentService;
 use App\Support\RewardPresenter;
+use App\Support\Waktu;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -71,7 +72,7 @@ class ClaimController extends Controller
 
         return Inertia::render('participant/foto', [
             'outlet' => $this->outletCode($request),
-            'openedAt' => $openedAt->format('H:i:s'),
+            'openedAt' => Waktu::wib($openedAt, 'H:i:s'),
             // Admin bisa mematikan wajib QR produk per warung (QR produk > Per warung): cukup foto produk.
             'packRequired' => ! $outlet || PackCodeService::requiredAt($outlet),
             'claim' => null,
@@ -250,7 +251,7 @@ class ClaimController extends Controller
             'claim' => [
                 'claim_code' => $claim->claim_code,
                 'reason' => $claim->reject_reason,
-                'rejected_at' => $claim->rejected_at?->format('d M Y H:i'),
+                'rejected_at' => Waktu::wib($claim->rejected_at, 'd M Y H:i'),
             ],
             'capTrail' => $participant->capTrail(),
             'hasMystery' => RewardController::mysteryReward($participant) !== null,
@@ -281,7 +282,7 @@ class ClaimController extends Controller
                 'claim_code' => $claim->claim_code,
                 'outlet' => $claim->outlet->code,
                 'slot' => $claim->slot?->position,
-                'submitted_at' => $claim->submitted_at?->format('d M Y H:i'),
+                'submitted_at' => Waktu::wib($claim->submitted_at, 'd M Y H:i'),
             ],
             'caps' => $participant->fresh()->caps,
             'capTrail' => $participant->capTrail(),

@@ -12,6 +12,7 @@ use App\Models\Partner;
 use App\Models\Slot;
 use App\Models\Voucher;
 use App\Support\AdminQueues;
+use App\Support\Waktu;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
@@ -32,10 +33,11 @@ class DashboardController extends Controller
     {
         $period = in_array($request->query('periode'), self::PERIODS, true) ? $request->query('periode') : '7';
         // Awal periode; null berarti seluruh program. Akhir periode hanya untuk rentang tanggal pilihan admin.
+        $today = CarbonImmutable::today(Waktu::TZ);
         $from = match ($period) {
-            'hari' => CarbonImmutable::today(),
-            '7' => CarbonImmutable::today()->subDays(6),
-            '30' => CarbonImmutable::today()->subDays(29),
+            'hari' => $today,
+            '7' => $today->subDays(6),
+            '30' => $today->subDays(29),
             default => null,
         };
         $to = null;
@@ -44,9 +46,10 @@ class DashboardController extends Controller
             [$from, $to] = $range;
             $period = 'rentang';
         }
+        // Batas periode dalam WIB; query memakai UTC karena kolom waktu tersimpan UTC.
         $since = fn ($query, string $column) => $query
-            ->when($from, fn ($q) => $q->where($column, '>=', $from))
-            ->when($to, fn ($q) => $q->where($column, '<=', $to));
+            ->when($from, fn ($q) => $q->where($column, '>=', $from->utc()))
+            ->when($to, fn ($q) => $q->where($column, '<=', $to->utc()));
 
         // Kapasitas papan dihitung dari warung yang tidak diarsipkan; riwayat klaim tetap utuh.
         $live = fn () => Slot::whereHas('board.outlet', fn ($q) => $q->whereNull('archived_at'));
@@ -66,8 +69,8 @@ class DashboardController extends Controller
 
         // Tanggal dari server (bukan input mentah), aman disisipkan ke SQL.
         $usedSql = "sum(case when status = 'used'"
-            .($from ? " and used_at >= '".$from->toDateTimeString()."'" : '')
-            .($to ? " and used_at <= '".$to->toDateTimeString()."'" : '')
+            .($from ? " and used_at >= '".$from->utc()->toDateTimeString()."'" : '')
+            .($to ? " and used_at <= '".$to->utc()->toDateTimeString()."'" : '')
             .' then 1 else 0 end)';
         $boardCounts = Slot::query()->selectRaw("board_id, count(*) as total, {$usedSql} as used")
             ->groupBy('board_id')->get()->keyBy('board_id');
@@ -111,7 +114,7 @@ class DashboardController extends Controller
             'range' => $range ? ['from' => $range[0]->toDateString(), 'to' => $range[1]->toDateString()] : null,
             'stats' => [
                 'claims' => $approved,
-                'oldestToday' => Claim::whereDate('submitted_at', today())->oldest('submitted_at')->value('submitted_at'),
+                'oldestToday' => Waktu::wib(Claim::where('submitted_at', '>=', Waktu::startOfToday())->oldest('submitted_at')->value('submitted_at'), 'H:i'),
                 'toProcess' => AdminQueues::dispatch()->count() + AdminQueues::tokens()->count() + AdminQueues::fuel()->count() + AdminQueues::goods()->count() + $kuota,
                 'needsHelp' => AdminQueues::needsHelp()->count(),
                 'usedSlots' => $usedSlots,
@@ -160,9 +163,9 @@ class DashboardController extends Controller
 
         // Rentang pilihan admin: per hari bila sampai 62 hari, per minggu bila lebih panjang.
         if ($period === 'rentang') {
-            $rows = (clone $approved)->whereBetween('submitted_at', [$from, $to])->pluck('submitted_at');
+            $rows = (clone $approved)->whereBetween('submitted_at', [$from->utc(), $to->utc()])->pluck('submitted_at');
             if ($from->diffInDays($to) <= 62) {
-                $byDay = $rows->countBy(fn ($at) => $at->format('Y-m-d'));
+                $byDay = $rows->countBy(fn ($at) => $at->copy()->setTimezone(Waktu::TZ)->format('Y-m-d'));
                 $out = [];
                 for ($d = $from->startOfDay(); $d->lte($to); $d = $d->addDay()) {
                     $out[] = ['label' => $d->format('d/m'), 'count' => (int) ($byDay[$d->format('Y-m-d')] ?? 0)];
@@ -170,7 +173,7 @@ class DashboardController extends Controller
 
                 return collect($out);
             }
-            $byWeek = $rows->countBy(fn ($at) => $at->copy()->startOfWeek(CarbonInterface::MONDAY)->format('Y-m-d'));
+            $byWeek = $rows->countBy(fn ($at) => $at->copy()->setTimezone(Waktu::TZ)->startOfWeek(CarbonInterface::MONDAY)->format('Y-m-d'));
             $out = [];
             for ($w = $from->startOfWeek(CarbonInterface::MONDAY); $w->lte($to); $w = $w->addWeek()) {
                 $out[] = ['label' => $w->format('d/m'), 'count' => (int) ($byWeek[$w->format('Y-m-d')] ?? 0)];
@@ -180,29 +183,31 @@ class DashboardController extends Controller
         }
 
         if ($period === 'hari') {
-            $byHour = (clone $approved)->where('submitted_at', '>=', $from)->pluck('submitted_at')
-                ->countBy(fn ($at) => (int) $at->format('G'));
+            $byHour = (clone $approved)->where('submitted_at', '>=', $from->utc())->pluck('submitted_at')
+                ->countBy(fn ($at) => (int) $at->copy()->setTimezone(Waktu::TZ)->format('G'));
 
-            return collect(range(0, (int) now()->format('G')))->map(fn (int $h) => ['label' => sprintf('%02d:00', $h), 'count' => (int) ($byHour[$h] ?? 0)]);
+            return collect(range(0, (int) CarbonImmutable::now(Waktu::TZ)->format('G')))->map(fn (int $h) => ['label' => sprintf('%02d:00', $h), 'count' => (int) ($byHour[$h] ?? 0)]);
         }
 
         if ($period === 'semua') {
             $first = (clone $approved)->min('submitted_at');
-            $start = CarbonImmutable::parse($first ?? now())->startOfWeek(CarbonInterface::MONDAY);
-            $byWeek = (clone $approved)->pluck('submitted_at')->countBy(fn ($at) => $at->copy()->startOfWeek(CarbonInterface::MONDAY)->format('Y-m-d'));
+            $start = $first
+                ? CarbonImmutable::parse($first)->setTimezone(Waktu::TZ)->startOfWeek(CarbonInterface::MONDAY)
+                : CarbonImmutable::now(Waktu::TZ)->startOfWeek(CarbonInterface::MONDAY);
+            $byWeek = (clone $approved)->pluck('submitted_at')->countBy(fn ($at) => $at->copy()->setTimezone(Waktu::TZ)->startOfWeek(CarbonInterface::MONDAY)->format('Y-m-d'));
             $weeks = [];
-            for ($w = $start; $w->lte(now()); $w = $w->addWeek()) {
+            for ($w = $start; $w->lte(CarbonImmutable::now(Waktu::TZ)); $w = $w->addWeek()) {
                 $weeks[] = ['label' => $w->format('d/m'), 'count' => (int) ($byWeek[$w->format('Y-m-d')] ?? 0)];
             }
 
             return collect($weeks);
         }
 
-        $byDay = (clone $approved)->where('submitted_at', '>=', $from)->pluck('submitted_at')->countBy(fn ($at) => $at->format('Y-m-d'));
+        $byDay = (clone $approved)->where('submitted_at', '>=', $from->utc())->pluck('submitted_at')->countBy(fn ($at) => $at->copy()->setTimezone(Waktu::TZ)->format('Y-m-d'));
         $count = $period === '30' ? 30 : 7;
 
         return collect(range($count - 1, 0))->map(function (int $ago) use ($byDay) {
-            $day = CarbonImmutable::today()->subDays($ago);
+            $day = CarbonImmutable::today(Waktu::TZ)->subDays($ago);
 
             return ['label' => $day->format('d/m'), 'count' => (int) ($byDay[$day->format('Y-m-d')] ?? 0)];
         });
@@ -220,7 +225,7 @@ class DashboardController extends Controller
                 return null;
             }
             try {
-                return CarbonImmutable::createFromFormat('!Y-m-d', $value);
+                return CarbonImmutable::createFromFormat('!Y-m-d', $value, Waktu::TZ);
             } catch (\Throwable) {
                 return null;
             }

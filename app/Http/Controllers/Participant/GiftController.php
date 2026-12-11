@@ -9,6 +9,7 @@ use App\Models\Participant;
 use App\Models\Voucher;
 use App\Support\ActivityLogger;
 use App\Support\RewardPresenter;
+use App\Support\Waktu;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -31,7 +32,7 @@ class GiftController extends Controller
                 'note' => $note ?: null,
                 'claim_code' => $gift->claim?->claim_code,
                 'outlet' => $gift->claim?->outlet ? "{$gift->claim->outlet->code} · {$gift->claim->outlet->name}" : null,
-                'received_at' => $gift->created_at?->translatedFormat('d M Y'),
+                'received_at' => Waktu::wib($gift->created_at, 'd M Y'),
             ],
             'reward' => RewardPresenter::gift($gift),
         ]);

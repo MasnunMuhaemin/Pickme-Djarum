@@ -9,6 +9,7 @@ use App\Models\Setting;
 use App\Services\RankingService;
 use App\Support\ActivityLogger;
 use App\Support\ExportGuard;
+use App\Support\Waktu;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -82,7 +83,7 @@ class RankingController extends Controller
         $request->validate(['confirm' => ['accepted']], ['confirm.accepted' => 'Centang konfirmasi dulu.']);
         abort_if(Setting::get('ranking_closed_at'), 422, 'Peringkat sudah ditutup.');
 
-        Setting::put('ranking_closed_at', now()->format('d M Y H:i'));
+        Setting::put('ranking_closed_at', Waktu::wib(now(), 'd M Y H:i'));
         ActivityLogger::log('ranking.closed', 'ranking', null, [], $request->user());
 
         return back()->with('status', 'Peringkat ditutup. Pemenang dikonfirmasi.');

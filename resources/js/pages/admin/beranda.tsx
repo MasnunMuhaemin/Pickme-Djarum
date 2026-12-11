@@ -314,7 +314,7 @@ export default function Beranda({
     const prizeTotal = prizes.reduce((a, p) => a + p.count, 0);
     const queueMax = Math.max(1, ...queues.map((q) => q.count));
     const partnerMax = Math.max(1, ...perPartner.map((p) => p.count));
-    const oldest = stats.oldestToday ? new Date(stats.oldestToday).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : null;
+    const oldest = stats.oldestToday;
 
     const rangeText = range ? `${shortDate(range.from)} – ${shortDate(range.to)}` : '';
     const current =

@@ -8,6 +8,7 @@ use App\Models\PackCode;
 use App\Models\PackScan;
 use App\Models\Participant;
 use App\Models\Setting;
+use App\Support\Waktu;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -151,7 +152,7 @@ class PackCodeService
     /** Buat kode baru untuk satu warung; kembali ke nama batch. */
     public function generate(Outlet $outlet, int $count, ?string $batch = null): string
     {
-        $batch ??= $outlet->code.'-'.now()->format('ymd-His');
+        $batch ??= $outlet->code.'-'.Waktu::wib(now(), 'ymd-His');
         DB::transaction(function () use ($outlet, $count, $batch) {
             $made = [];
             while (count($made) < $count) {

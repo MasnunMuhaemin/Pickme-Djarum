@@ -9,6 +9,7 @@ use App\Models\PackScan;
 use App\Services\PackCodeService;
 use App\Support\ActivityLogger;
 use App\Support\ExportGuard;
+use App\Support\Waktu;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -70,13 +71,13 @@ class PackCodeController extends Controller
                 'participant' => $p->participant?->name,
                 'claim_id' => $p->claim_id,
                 'claim' => $p->claim?->claim_code,
-                'used_at' => $p->used_at?->format('d/m/Y H:i'),
+                'used_at' => Waktu::wib($p->used_at),
             ]),
             'pagination' => ['current' => $codes->currentPage(), 'last' => $codes->lastPage(), 'total' => $codes->total()],
             'attempts' => PackScan::with(['participant', 'outlet'])->where('result', '!=', 'ok')->latest('id')->limit(100)->get()
                 ->map(fn (PackScan $s) => [
                     'id' => $s->id,
-                    'at' => $s->created_at?->format('d/m/Y H:i'),
+                    'at' => Waktu::wib($s->created_at),
                     'result' => self::RESULTS[$s->result] ?? $s->result,
                     'code' => $s->code,
                     'outlet' => $s->outlet?->code,
@@ -122,14 +123,14 @@ class PackCodeController extends Controller
                 'participant' => $packCode->participant?->name,
                 'claim_id' => $packCode->claim_id,
                 'claim' => $packCode->claim?->claim_code,
-                'used_at' => $packCode->used_at?->format('d/m/Y H:i'),
-                'created' => $packCode->created_at?->format('d/m/Y H:i'),
+                'used_at' => Waktu::wib($packCode->used_at),
+                'created' => Waktu::wib($packCode->created_at),
                 // Hanya QR yang belum pernah dipindai yang boleh dipindah atau dihapus (yang lain menjadi bukti riwayat).
                 'editable' => $packCode->status === 'unused',
             ],
             'scans' => PackScan::with(['participant', 'outlet'])->where('code', $packCode->code)->latest('id')->get()->map(fn (PackScan $s) => [
                 'id' => $s->id,
-                'at' => $s->created_at?->format('d/m/Y H:i:s'),
+                'at' => Waktu::wib($s->created_at, 'd/m/Y H:i:s'),
                 'result' => self::RESULTS[$s->result] ?? $s->result,
                 'ok' => $s->result === 'ok',
                 'outlet' => $s->outlet?->code,
@@ -233,7 +234,7 @@ class PackCodeController extends Controller
             $query->chunk(500, function ($rows) use ($out) {
                 foreach ($rows as $p) {
                     fputcsv($out, [$p->id, $p->code, $p->outlet?->code, $p->batch, ['used' => 'Terpakai', 'reserved' => 'Sudah dipindai'][$p->status] ?? 'Belum dipakai',
-                        $p->participant_id, $p->participant?->name, $p->claim_id, $p->claim?->claim_code, $p->used_at?->format('Y-m-d H:i')]);
+                        $p->participant_id, $p->participant?->name, $p->claim_id, $p->claim?->claim_code, Waktu::wib($p->used_at, 'Y-m-d H:i')]);
                 }
             });
             fclose($out);

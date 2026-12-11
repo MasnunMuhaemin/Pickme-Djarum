@@ -28,6 +28,7 @@ use App\Services\SlotPrizeService;
 use App\Support\ActivityLogger;
 use App\Support\ProgramParameters;
 use App\Support\RewardPresenter;
+use App\Support\Waktu;
 use Database\Seeders\AdminSeeder;
 use Database\Seeders\CustomerSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -1349,7 +1350,7 @@ kalimat dua
         $make('KLMT003', now()->subDays(20));
 
         $this->get('/admin')->assertInertia(fn ($page) => $page->where('period', '7')->where('stats.claims', 2)->has('days', 7));
-        $this->get('/admin?periode=hari')->assertInertia(fn ($page) => $page->where('stats.claims', 1)->has('days', (int) now()->format('G') + 1));
+        $this->get('/admin?periode=hari')->assertInertia(fn ($page) => $page->where('stats.claims', 1)->has('days', (int) now()->setTimezone(Waktu::TZ)->format('G') + 1));
         $this->get('/admin?periode=30')->assertInertia(fn ($page) => $page->where('stats.claims', 3)->has('days', 30));
         $this->get('/admin?periode=semua')->assertInertia(fn ($page) => $page->where('period', 'semua')->where('stats.claims', Claim::where('status', 'approved')->count()));
         // Nilai tidak dikenal kembali ke 7 hari.

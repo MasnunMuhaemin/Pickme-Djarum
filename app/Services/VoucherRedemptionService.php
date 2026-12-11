@@ -9,7 +9,7 @@ use App\Models\Slot;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Support\ActivityLogger;
-use Carbon\CarbonInterface;
+use App\Support\Waktu;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -73,7 +73,7 @@ class VoucherRedemptionService
             if ($voucher->status !== 'redeemed' || $voucher->isKuota()) {
                 return 'Voucher ini tidak bisa dibatalkan.';
             }
-            $week = $voucher->redeemed_at?->copy()->startOfWeek(CarbonInterface::MONDAY);
+            $week = $voucher->redeemed_at ? Waktu::startOfWeek($voucher->redeemed_at)->toDateString() : null;
             if ($week && PartnerPayout::where('partner_id', $voucher->partner_id)->whereDate('week_start', $week)->exists()) {
                 return 'Rekap minggu penukaran ini sudah dibuat. Pakai koreksi rekap, bukan batalkan penukaran.';
             }

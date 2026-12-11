@@ -19,6 +19,7 @@ use App\Support\ActivityLogger;
 use App\Support\ExportGuard;
 use App\Support\GeoPoint;
 use App\Support\Mask;
+use App\Support\Waktu;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -95,7 +96,7 @@ class MasterDataController extends Controller
                 'account' => $o->partner ? ($o->partner->status === 'active' ? 'Aktif' : 'Nonaktif') : 'Belum ada',
                 // QR dianggap teruji setelah ada klaim pertama dari warung ini.
                 'qr_used' => $usedQr->has($o->id),
-                'qr_tested' => $o->qr_tested_at?->format('d/m H:i'),
+                'qr_tested' => Waktu::wib($o->qr_tested_at, 'd/m H:i'),
                 'location' => $o->lat !== null ? "{$o->lat}, {$o->lng}" : '',
                 'whatsapp' => $o->whatsapp,
                 'wa' => Mask::waLink($o->whatsapp, "Halo {$o->name}, ini admin PICKME."),
@@ -166,7 +167,7 @@ class MasterDataController extends Controller
                 'area' => $o->area?->name,
                 'qr' => route('qr.outlet', $o->code),
                 'qr_used' => $usedQr->has($o->id),
-                'qr_tested' => $o->qr_tested_at?->format('d/m H:i'),
+                'qr_tested' => Waktu::wib($o->qr_tested_at, 'd/m H:i'),
             ]),
         ]);
     }
@@ -265,7 +266,7 @@ class MasterDataController extends Controller
                     fputcsv($out, [
                         $p->id, $p->name, $p->type, $p->whatsapp, $p->address, $p->maps_url, $p->lat, $p->lng, $p->area_id,
                         $p->voucherTypes->pluck('name')->implode('; '), $p->status, $p->pin_hash ? 'Ya' : 'Tidak',
-                        $p->last_login_at?->format('Y-m-d H:i'), $done->count(), $done->sum(fn ($v) => $v->amount()),
+                        Waktu::wib($p->last_login_at, 'Y-m-d H:i'), $done->count(), $done->sum(fn ($v) => $v->amount()),
                     ]);
                 }
             });
@@ -314,7 +315,7 @@ class MasterDataController extends Controller
                     'maps_url' => $p->maps_url,
                     'location' => $p->lat !== null ? "{$p->lat}, {$p->lng}" : '',
                     'last_login' => $p->last_login_at
-                        ? ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'][$p->last_login_at->dayOfWeek].', '.$p->last_login_at->format('d/m H:i')
+                        ? ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'][$p->last_login_at->dayOfWeek].', '.Waktu::wib($p->last_login_at, 'd/m H:i')
                         : null,
                     // Nilai mentah untuk mengurutkan kolom "Terakhir masuk" (teks tanggal tidak bisa diurutkan).
                     'last_login_ts' => $p->last_login_at?->timestamp,

@@ -13,6 +13,7 @@ use App\Support\ExportGuard;
 use App\Support\GeoPoint;
 use App\Support\Mask;
 use App\Support\Pin;
+use App\Support\Waktu;
 use Carbon\CarbonInterface;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -39,11 +40,11 @@ class PartnerController extends Controller
      */
     public function index(Request $request): Response
     {
-        $thisWeek = now()->startOfWeek(CarbonInterface::MONDAY);
+        $thisWeek = Waktu::startOfWeek();
         $week = $request->query('minggu') === 'ini' ? $thisWeek : $thisWeek->copy()->subWeek();
         $until = $week->copy()->addWeek();
         $partners = Partner::with('voucherTypes')->where('type', '!=', 'outlet')->orWhereHas('vouchers')->orderBy('name')->get();
-        $payouts = PartnerPayout::whereDate('week_start', $week)->get()->keyBy('partner_id');
+        $payouts = PartnerPayout::whereDate('week_start', $week->toDateString())->get()->keyBy('partner_id');
 
         $rows = $partners->map(function (Partner $p) use ($week, $until, $payouts) {
             $payout = $payouts[$p->id] ?? null;
@@ -65,7 +66,7 @@ class PartnerController extends Controller
         if ($selected) {
             $payout = $payouts[$selected->id] ?? null;
             $vouchers = Voucher::where('partner_id', $selected->id)->whereNotNull('redeemed_at')
-                ->where('redeemed_at', '>=', $week)->where('redeemed_at', '<', $until)->latest('redeemed_at')->get();
+                ->where('redeemed_at', '>=', $week->utc())->where('redeemed_at', '<', $until->utc())->latest('redeemed_at')->get();
             $withPhoto = $vouchers->whereNotNull('proof_path');
             $detail = [
                 'id' => $selected->id,
@@ -105,7 +106,7 @@ class PartnerController extends Controller
     private function weeklyHistory(Partner $partner): array
     {
         $byWeek = Voucher::where('partner_id', $partner->id)->whereNotNull('redeemed_at')->get()
-            ->groupBy(fn (Voucher $v) => $v->redeemed_at->copy()->startOfWeek(CarbonInterface::MONDAY)->toDateString());
+            ->groupBy(fn (Voucher $v) => $v->redeemed_at->copy()->setTimezone(Waktu::TZ)->startOfWeek(CarbonInterface::MONDAY)->toDateString());
         $payouts = PartnerPayout::where('partner_id', $partner->id)->get()->keyBy(fn (PartnerPayout $p) => $p->week_start->toDateString());
 
         return $byWeek->keys()->merge($payouts->keys())->unique()->sortDesc()->values()->map(function (string $week) use ($byWeek, $payouts) {
@@ -127,10 +128,10 @@ class PartnerController extends Controller
     /** Ekspor CSV rekap minggu lalu. */
     public function export(Request $request): StreamedResponse
     {
-        $thisWeek = now()->startOfWeek(CarbonInterface::MONDAY);
+        $thisWeek = Waktu::startOfWeek();
         $week = $request->query('minggu') === 'ini' ? $thisWeek : $thisWeek->copy()->subWeek();
         $until = $week->copy()->addWeek();
-        $payouts = PartnerPayout::whereDate('week_start', $week)->get()->keyBy('partner_id');
+        $payouts = PartnerPayout::whereDate('week_start', $week->toDateString())->get()->keyBy('partner_id');
         ExportGuard::authorizeAndLog($request, 'pembayaran');
         ActivityLogger::log('payout.exported', 'partner', null, ['week' => $week->toDateString()], $request->user());
 
@@ -152,13 +153,13 @@ class PartnerController extends Controller
             fputcsv($out, ['Mitra ID', 'Mitra', 'Kode voucher', 'Kode klaim', 'Peserta', 'Warung', 'Waktu tukar', 'Nominal', 'Foto bukti']);
             Voucher::with(['partner', 'claim.participant', 'claim.outlet'])
                 ->whereNotNull('partner_id')->whereNotNull('redeemed_at')
-                ->where('redeemed_at', '>=', $week)->where('redeemed_at', '<', $until)
+                ->where('redeemed_at', '>=', $week->utc())->where('redeemed_at', '<', $until->utc())
                 ->orderBy('redeemed_at')->chunk(500, function ($vouchers) use ($out) {
                     foreach ($vouchers as $v) {
                         fputcsv($out, [
                             $v->partner_id, $v->partner?->name, $v->code, $v->claim?->claim_code,
                             $v->claim?->participant?->name, $v->claim?->outlet?->code,
-                            $v->redeemed_at?->format('Y-m-d H:i'), $v->amount(), $v->proof_path ? 'Ada' : 'Tidak ada',
+                            Waktu::wib($v->redeemed_at, 'Y-m-d H:i'), $v->amount(), $v->proof_path ? 'Ada' : 'Tidak ada',
                         ]);
                     }
                 });
@@ -283,7 +284,7 @@ class PartnerController extends Controller
                 'proof_file.max' => 'Ukuran bukti transfer maksimal 5 MB.',
             ],
         );
-        $payout = $this->payoutFor($partner, $request->query('minggu') === 'ini' ? now()->startOfWeek(CarbonInterface::MONDAY) : null);
+        $payout = $this->payoutFor($partner, $request->query('minggu') === 'ini' ? Waktu::startOfWeek() : null);
         abort_if($payout->status === 'dibayar', 422, 'Rekap ini sudah dibayar.');
 
         $file = $request->file('proof_file');
@@ -300,7 +301,7 @@ class PartnerController extends Controller
             ['count' => ['required', 'integer', 'min:0', 'max:10000'], 'reason' => ['required', 'string', 'min:5', 'max:200']],
             ['reason.required' => 'Koreksi wajib beralasan.', 'reason.min' => 'Alasan minimal 5 karakter.'],
         );
-        $payout = $this->payoutFor($partner, $request->query('minggu') === 'ini' ? now()->startOfWeek(CarbonInterface::MONDAY) : null);
+        $payout = $this->payoutFor($partner, $request->query('minggu') === 'ini' ? Waktu::startOfWeek() : null);
         abort_if($payout->status === 'dibayar', 422, 'Rekap yang sudah dibayar tidak bisa dikoreksi.');
 
         $from = $payout->redeemed_count;
@@ -312,12 +313,12 @@ class PartnerController extends Controller
 
     private function payoutFor(Partner $partner, ?CarbonInterface $week = null): PartnerPayout
     {
-        $week ??= now()->startOfWeek(CarbonInterface::MONDAY)->subWeek();
+        $week ??= Waktu::startOfWeek()->subWeek();
         $until = $week->copy()->addWeek();
         [$count, $value] = $this->redeemed($partner, $week, $until);
 
         // whereDate: kolom week_start bisa tersimpan dengan jam (cast date), jadi dicocokkan per tanggal.
-        return PartnerPayout::where('partner_id', $partner->id)->whereDate('week_start', $week)->first()
+        return PartnerPayout::where('partner_id', $partner->id)->whereDate('week_start', $week->toDateString())->first()
             ?? PartnerPayout::create([
                 'partner_id' => $partner->id,
                 'week_start' => $week->toDateString(),
@@ -331,7 +332,7 @@ class PartnerController extends Controller
     private function redeemed(Partner $partner, CarbonInterface $from, CarbonInterface $to): array
     {
         $vouchers = Voucher::where('partner_id', $partner->id)->whereNotNull('redeemed_at')
-            ->where('redeemed_at', '>=', $from)->where('redeemed_at', '<', $to)->get();
+            ->where('redeemed_at', '>=', $from->copy()->utc())->where('redeemed_at', '<', $to->copy()->utc())->get();
 
         return [$vouchers->count(), $vouchers->sum(fn (Voucher $v) => $v->amount())];
     }

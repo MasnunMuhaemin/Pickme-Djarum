@@ -8,6 +8,7 @@ use App\Models\Setting;
 use App\Models\Slot;
 use App\Support\ActivityLogger;
 use App\Support\RewardPresenter;
+use App\Support\Waktu;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -93,7 +94,7 @@ class BoardController extends Controller
     {
         $code = strtoupper((string) $request->query('titik'));
         $outlets = Outlet::with('board.slots.voucherType')->when($code, fn ($q) => $q->where('code', $code))->orderBy('code')->get();
-        Setting::put('voucher_export_at', now()->format('d/m/Y H:i'));
+        Setting::put('voucher_export_at', Waktu::wib(now()));
         abort_unless($request->user()->canExport(), 403);
         ActivityLogger::log('voucher.codes_exported', 'outlet', null, ['titik' => $code ?: 'semua'], $request->user());
 
@@ -119,7 +120,7 @@ class BoardController extends Controller
         $code = strtoupper((string) $request->query('titik'));
         $outlets = Outlet::with('board.slots')->whereNull('archived_at')->when($code, fn ($q) => $q->where('code', $code))->orderBy('code')->get();
         abort_if($outlets->isEmpty(), 404);
-        Setting::put('voucher_export_at', now()->format('d/m/Y H:i'));
+        Setting::put('voucher_export_at', Waktu::wib(now()));
         ActivityLogger::log('voucher.codes_exported', 'outlet', null, ['titik' => $code ?: 'semua', 'format' => 'gambar'], $request->user());
 
         return response()->json([
@@ -242,7 +243,7 @@ class BoardController extends Controller
                 'used_voucher' => $usedSelected->whereNotIn('prize_type', ['merch', 'limited'])->count(),
                 'used_merch' => $usedSelected->where('prize_type', 'merch')->count(),
                 'used_limited' => $usedSelected->where('prize_type', 'limited')->count(),
-                'claims_today' => $selected->claims()->whereDate('submitted_at', today())->count(),
+                'claims_today' => $selected->claims()->where('submitted_at', '>=', Waktu::startOfToday())->count(),
             ] : null,
         ]);
     }
@@ -304,7 +305,7 @@ class BoardController extends Controller
                     'claimed' => (bool) $s->claim?->voucher,
                     // Label status sama dengan yang dilihat peserta di Hadiahku.
                     'voucher_status' => $s->claim?->voucher ? RewardPresenter::voucher($s->claim->voucher)['status_label'] : null,
-                    'at' => ($s->used_at ?? $s->held_until)?->format('d M H:i'),
+                    'at' => Waktu::wib($s->used_at ?? $s->held_until, 'd M H:i'),
                 ]),
             ] : null,
             'stock' => $stock,

@@ -13,6 +13,7 @@ use App\Models\Voucher;
 use App\Support\ActivityLogger;
 use App\Support\Mask;
 use App\Support\RewardPresenter;
+use App\Support\Waktu;
 use App\Support\WaTemplates;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -57,7 +58,7 @@ class MysteryGiftController extends Controller
 
         $rows = $packs->concat($vouchers)->sortByDesc('at')->values()->map(fn ($r) => [
             ...collect($r)->except(['participant', 'at'])->all(),
-            'at' => $r['at']?->format('d/m H:i'),
+            'at' => Waktu::wib($r['at'], 'd/m H:i'),
             'name' => $r['participant']?->name ?? '-',
             'whatsapp' => Mask::forAdmin($r['participant']?->whatsapp),
             'wa' => Mask::waLink($r['participant']?->whatsapp, 'Halo '.($r['participant']?->name ?? '').', ini admin PICKME soal mystery gift kamu.'),
@@ -88,7 +89,7 @@ class MysteryGiftController extends Controller
                 'kind' => $a->kind,
                 'name' => Participant::where('whatsapp', $a->whatsapp)->value('name'),
                 'by' => $a->user?->name,
-                'at' => $a->created_at?->format('d/m'),
+                'at' => Waktu::wib($a->created_at, 'd/m'),
             ]),
             'stats' => [
                 'total' => $rows->count(),

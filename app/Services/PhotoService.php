@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Claim;
 use App\Models\Voucher;
+use App\Support\Waktu;
 use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -26,7 +27,7 @@ class PhotoService
         $brightness = $this->brightness($image, $width, $height);
         $hash = $this->hash($image, $width, $height);
 
-        $stamp = ($cameraOpenedAt ?? now())->format('d/m H:i:s').' - '.$claim->outlet->code.' - '.$claim->claim_code;
+        $stamp = Waktu::wib($cameraOpenedAt ?? now(), 'd/m H:i:s').' - '.$claim->outlet->code.' - '.$claim->claim_code;
         $path = 'claims/'.$claim->id.'.jpg';
         $this->stampAndSave($image, [$stamp], $path);
 
@@ -57,7 +58,7 @@ class PhotoService
         }
 
         $lines = [
-            now()->format('d/m/Y H:i:s').' WIB',
+            Waktu::wib(now(), 'd/m/Y H:i:s').' WIB',
             Str::ascii((string) $voucher->partner?->name).' - '.$voucher->code.' - Rp'.number_format($voucher->amount(), 0, ',', '.'),
         ];
         $path = 'proofs/'.$voucher->id.'.jpg';

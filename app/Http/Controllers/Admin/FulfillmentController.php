@@ -6,14 +6,15 @@ use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\Claim;
 use App\Models\Gift;
-use App\Models\User;
 use App\Models\Partner;
+use App\Models\User;
 use App\Models\Voucher;
 use App\Services\RewardCreationService;
 use App\Support\ActivityLogger;
 use App\Support\AdminQueues;
 use App\Support\ExportGuard;
 use App\Support\Mask;
+use App\Support\Waktu;
 use App\Support\WaTemplates;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -90,8 +91,8 @@ class FulfillmentController extends Controller
         $day = fn ($v) => is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) ? $v : null;
         $from = $day($request->query('dari'));
         $to = $day($request->query('sampai'));
-        $date = fn ($q) => $q->when($from, fn ($q) => $q->whereDate('updated_at', '>=', $from))
-            ->when($to, fn ($q) => $q->whereDate('updated_at', '<=', $to));
+        $date = fn ($q) => $q->when($from, fn ($q) => $q->where('updated_at', '>=', Waktu::dayStart($from)))
+            ->when($to, fn ($q) => $q->where('updated_at', '<=', Waktu::dayEnd($to)));
 
         // Selalu ambil semua data voucher untuk rows
         // Query langsung semua voucher type 'voucher' untuk topup section
@@ -110,11 +111,11 @@ class FulfillmentController extends Controller
 
         if ($view === 'antrean') {
             // Filter antrean: hanya tampilkan yang belum selesai dan bukan rejected
-            $topupRows = $topupRows->filter(fn ($r) => !$r['done'] && $r['status'] !== 'handed_over' && $r['status'] !== 'sent' && $r['status'] !== 'rejected');
-            $tokenRows = $tokenRows->filter(fn ($r) => !$r['done'] && $r['status'] !== 'handed_over' && $r['status'] !== 'sent' && $r['status'] !== 'rejected');
-            $fuelRows = $fuelRows->filter(fn ($r) => $r['status'] !== 'handed_over' && !$r['done'] && $r['status'] !== 'sent' && $r['status'] !== 'rejected');
-            $goodsRows = $goodsRows->filter(fn ($r) => !$r['done']);
-            $helpRows = $helpRows->filter(fn ($r) => !$r['done']);
+            $topupRows = $topupRows->filter(fn ($r) => ! $r['done'] && $r['status'] !== 'handed_over' && $r['status'] !== 'sent' && $r['status'] !== 'rejected');
+            $tokenRows = $tokenRows->filter(fn ($r) => ! $r['done'] && $r['status'] !== 'handed_over' && $r['status'] !== 'sent' && $r['status'] !== 'rejected');
+            $fuelRows = $fuelRows->filter(fn ($r) => $r['status'] !== 'handed_over' && ! $r['done'] && $r['status'] !== 'sent' && $r['status'] !== 'rejected');
+            $goodsRows = $goodsRows->filter(fn ($r) => ! $r['done']);
+            $helpRows = $helpRows->filter(fn ($r) => ! $r['done']);
         }
         // Jika view riwayat, tampilkan semua tanpa filter (sudah di atas)
 
@@ -170,7 +171,7 @@ class FulfillmentController extends Controller
             'status' => $v->status,
             'label' => $label,
             'done' => $done,
-            'at' => $v->updated_at?->format('d/m H:i'),
+            'at' => Waktu::wib($v->updated_at, 'd/m H:i'),
             'claim' => $v->claim?->claim_code,
             'claim_id' => $v->claim_id,
             'participant_id' => $v->claim?->participant_id,
@@ -179,7 +180,7 @@ class FulfillmentController extends Controller
             'failed' => $v->failed_attempts,
             'max' => $max,
             'fail_reason' => $v->fail_reason,
-            'handed' => $v->status === 'handed_over' ? trim(($v->processed_at?->format('d M Y') ?? '').' · '.($v->reference ?? '')) : null,
+            'handed' => $v->status === 'handed_over' ? trim((Waktu::wib($v->processed_at, 'd M Y') ?? '').' · '.($v->reference ?? '')) : null,
             'wa' => Mask::waLink($participant?->whatsapp, $message),
             'processed' => $this->computeProcessed($v, $req),
         ];
@@ -201,7 +202,7 @@ class FulfillmentController extends Controller
             foreach ($logs as $log) {
                 $this->processorLogs["{$log->subject_type}:{$log->subject_id}"] = [
                     'by' => $log->actor_type === 'partner' ? 'Mitra '.($partners[$log->actor_id] ?? '') : ($admins[$log->actor_id] ?? 'Admin'),
-                    'at' => $log->created_at?->format('d/m/Y H:i'),
+                    'at' => Waktu::wib($log->created_at),
                 ];
             }
         }
@@ -228,12 +229,12 @@ class FulfillmentController extends Controller
 
         // Jika action masih null dan status pending_process, cek indikator bahwa voucher
         // baru saja diselesaikan dari needs_admin (fail_reason null setelah helpResolve)
-        if (!$computedAction && $status === 'pending_process' && $v->fail_reason === null) {
+        if (! $computedAction && $status === 'pending_process' && $v->fail_reason === null) {
             $computedAction = 'Memperbaiki nomor tujuan';
         }
 
         // Jika masih null, gunakan action default berdasarkan status
-        if (!$computedAction) {
+        if (! $computedAction) {
             $computedAction = match ($status) {
                 'pending_process' => 'Siap diproses',
                 default => 'Unknown',
@@ -267,15 +268,15 @@ class FulfillmentController extends Controller
             'status' => $g->status,
             'label' => $labels[$g->status] ?? $g->status,
             'done' => $g->status === 'done',
-            'at' => $g->updated_at?->format('d/m H:i'),
+            'at' => Waktu::wib($g->updated_at, 'd/m H:i'),
             'claim' => $g->claim?->claim_code,
             'claim_id' => $g->claim_id,
             'participant_id' => $g->claim?->participant_id,
             'outlet' => $g->claim?->outlet ? "{$g->claim->outlet->code} · {$g->claim->outlet->name}" : null,
             'area' => $g->area,
             'address' => $g->address,
-            'shipped_at' => $g->shipped_at?->format('d M Y'),
-            'completed_at' => $g->completed_at?->format('d M Y'),
+            'shipped_at' => Waktu::wib($g->shipped_at, 'd M Y'),
+            'completed_at' => Waktu::wib($g->completed_at, 'd M Y'),
             'wa' => Mask::waLink($participant?->whatsapp, WaTemplates::render('goods', ['nama' => $participant?->name])),
             'processed' => $g->status === 'done' ? [
                 'by' => $log['by'] ?? '-',

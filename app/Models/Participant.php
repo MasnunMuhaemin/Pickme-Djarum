@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Waktu;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -43,7 +44,7 @@ class Participant extends Model
         return Claim::where('participant_id', $id)
             ->where('status', '!=', 'rejected')
             ->whereNotNull('submitted_at')
-            ->where('submitted_at', '>=', today())
+            ->where('submitted_at', '>=', Waktu::startOfToday())
             ->count();
     }
 
