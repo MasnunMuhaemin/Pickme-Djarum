@@ -513,8 +513,8 @@ class MasterDataController extends Controller
         $outlet->update(['name' => $data['name'], 'whatsapp' => $data['whatsapp'], 'area_id' => $areaIds[0], ...self::coordinates($data['location'] ?? null)]);
         $outlet->areas()->sync($areaIds);
         $outlet->voucherTypes()->sync($typeIds);
-        // Akun warung ikut area utama warungnya.
-        Partner::where('outlet_id', $outlet->id)->update(['area_id' => $outlet->area_id]);
+        // Akun warung ikut nama dan area utamanya, supaya voucher menampilkan nama warung yang sama.
+        Partner::where('outlet_id', $outlet->id)->update(['name' => $outlet->name, 'area_id' => $outlet->area_id]);
         $fixed = $prizes->fixOutletMismatch($outlet->id);
         ActivityLogger::log('master.outlet_updated', 'outlet', $outlet->id, [
             'from' => $before, 'to' => ['areas' => $areaIds, 'voucher_types' => $typeIds], 'slots_refilled' => $fixed,

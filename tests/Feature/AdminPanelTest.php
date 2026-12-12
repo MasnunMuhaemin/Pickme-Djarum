@@ -890,6 +890,21 @@ class AdminPanelTest extends TestCase
         $this->get('/admin/log?q=zzzzzz')->assertInertia(fn ($page) => $page->where('logs', []));
     }
 
+    public function test_renaming_outlet_renames_its_outlet_account(): void
+    {
+        $outlet = Outlet::firstOrFail();
+        $account = Partner::create(['name' => 'Nama Lama', 'type' => 'outlet', 'outlet_id' => $outlet->id, 'status' => 'active']);
+
+        $this->actingAs($this->admin)->put("/admin/master-data/titik/{$outlet->id}", [
+            'name' => 'Nama Baru',
+            'whatsapp' => '081299990097',
+            'area_ids' => [$outlet->area_id],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('Nama Baru', $outlet->fresh()->name);
+        $this->assertSame('Nama Baru', $account->fresh()->name);
+    }
+
     public function test_admin_edits_voucher_lines_shown_to_participants(): void
     {
         $this->actingAs($this->admin)
